@@ -9,6 +9,7 @@ import {
   TextField,
 } from '../../src/components/ui';
 import { isSupabaseConfigured, supabase } from '../../src/lib/supabase';
+import { ShopArt } from '../../src/components/ui/ShopVisuals';
 import { colors, radii, spacing, type } from '../../src/theme';
 
 // Expo Router route groups such as `(auth)` are not part of the public URL.
@@ -103,6 +104,7 @@ export default function SignUpScreen() {
   return (
     <AppScreen keyboard padded={false} scroll contentContainerStyle={styles.scroll}>
       <View style={styles.brandBlock}>
+          <ShopArt name="mascot" size={92} style={{ position: 'absolute', right: 12, top: 5 }} />
         <Image
           source={require('../../Assets/Logo.png')}
           style={styles.logo}

@@ -1,6 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import { ComponentProps, ReactNode } from 'react';
 import { StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { ShopArt } from './ShopVisuals';
 import { colors, radii, spacing, type } from '../../theme';
 
 type FeatherName = ComponentProps<typeof Feather>['name'];
@@ -21,11 +22,10 @@ type Props = {
 export function EmptyState({ title, body, icon = 'inbox', action, tone = 'default', style }: Props) {
   return (
     <View style={[styles.wrap, tone === 'warm' && styles.wrapWarm, style]}>
-      <View style={styles.illustration} accessible={false}>
-        <View style={styles.spark}><Feather name="zap" size={13} color={colors.ink} /></View>
-        <View style={[styles.medallion, tone === 'warm' && styles.medallionWarm]}>
-          <Feather name={icon} size={26} color={colors.primary} />
-        </View>
+      <View style={styles.illustration}>
+        {icon === 'alert-circle' ? <Feather name={icon} size={28} color={colors.primary} />
+          : <ShopArt name={icon === 'file-text' ? 'receipt' : icon === 'message-circle' ? 'chat'
+            : icon === 'users' ? 'household' : icon === 'clock' ? 'analytics' : 'mascot'} size={62} />}
       </View>
       <Text style={styles.title}>{title}</Text>
       {!!body && <Text style={styles.body}>{body}</Text>}
@@ -49,18 +49,6 @@ const styles = StyleSheet.create({
     borderColor: colors.hairlineWarm,
   },
   illustration: { marginBottom: spacing.sm },
-  spark: { position: 'absolute', right: -12, top: -2, zIndex: 1, backgroundColor: colors.sunshine, borderRadius: radii.pill, padding: 5 },
-  medallion: {
-    width: 56,
-    height: 56,
-    borderRadius: radii.pill,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  medallionWarm: {
-    backgroundColor: colors.surface,
-  },
   title: {
     ...type.h3,
     color: colors.ink,

@@ -3,7 +3,6 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
-  AppHeader,
   AppScreen,
   EmptyState,
   LoadingState,
@@ -13,6 +12,7 @@ import {
   TextField,
 } from '../../../src/components/ui';
 import { supabase } from '../../../src/lib/supabase';
+import { IllustratedHeader, ShopArt, ShopDock } from '../../../src/components/ui/ShopVisuals';
 import { colors, radii, spacing, type } from '../../../src/theme';
 
 type Receipt = {
@@ -44,6 +44,8 @@ type JoinedItem = ReceiptItem & {
 };
 
 type AnalyticsMode = 'Overview' | 'Items' | 'Stores' | 'Brands' | 'Categories';
+const periods = [{ label: 'All', days: 0 }, { label: 'Week', days: 7 }, { label: 'Month', days: 30 }, { label: '3 months', days: 90 }, { label: 'Year', days: 365 }] as const;
+const chartColors = ['#E96420', '#8C58C4', '#158AB8', '#BC8200', '#4F8B24'];
 const modes: AnalyticsMode[] = ['Overview', 'Items', 'Stores', 'Brands', 'Categories'];
 
 function priceForComparison(item: ReceiptItem) {
@@ -60,8 +62,8 @@ export default function AnalyticsScreen() {
   const [allItems, setItems] = useState<ReceiptItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedCurrency, setSelectedCurrency] = useState<string | null>(null);
+  const [days, setDays] = useState<(typeof periods)[number]['days']>(0);
   const [mode, setMode] = useState<AnalyticsMode>('Overview');
-  const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [selectedStore, setSelectedStore] = useState<string | null>(null);
 
@@ -98,7 +100,22 @@ export default function AnalyticsScreen() {
 
   const currencies = useMemo(() => [...new Set(allReceipts.map((receipt) => receipt.currency))].sort(), [allReceipts]);
   const currency = selectedCurrency ?? (currencies.includes('CAD') ? 'CAD' : currencies[0] ?? 'CAD');
-  const currencyReceipts = useMemo(() => allReceipts.filter((receipt) => receipt.currency === currency), [allReceipts, currency]);
+  const eligibleReceipts = useMemo(() => allReceipts.filter((receipt) => receipt.currency === currency), [allReceipts, currency]);
+  const { currencyReceipts, previousSpend } = useMemo(() => {
+    if (!days) return { currencyReceipts: eligibleReceipts, previousSpend: null };
+    const cutoff = new Date();
+    cutoff.setHours(0, 0, 0, 0);
+    cutoff.setDate(cutoff.getDate() - days + 1);
+    const previousCutoff = new Date(cutoff);
+    previousCutoff.setDate(previousCutoff.getDate() - days);
+    const selected = eligibleReceipts.filter((receipt) => new Date(receipt.purchased_at) >= cutoff);
+    const previous = eligibleReceipts.filter((receipt) => {
+      const date = new Date(receipt.purchased_at);
+      return date >= previousCutoff && date < cutoff && receipt.total_amount != null;
+    });
+    return { currencyReceipts: selected, previousSpend: previous.length
+      ? previous.reduce((sum, receipt) => sum + Number(receipt.total_amount), 0) : null };
+  }, [eligibleReceipts, days]);
   const receipts = useMemo(() => currencyReceipts.filter((receipt) => receipt.total_amount != null), [currencyReceipts]);
   const items = useMemo(() => {
     const ids = new Set(currencyReceipts.map((receipt) => receipt.id));
@@ -203,14 +220,19 @@ export default function AnalyticsScreen() {
   if (loading) return <AppScreen><LoadingState label="Crunching numbers" /></AppScreen>;
 
   return (
-    <AppScreen scroll padded={false} contentContainerStyle={styles.scroll}>
-      <AppHeader
-        title={selectedStore ?? 'Spending'}
-        eyebrow={selectedStore ? 'STORE ANALYTICS' : 'ANALYTICS'}
-        subtitle={selectedStore ? 'Search this store and compare observed item prices elsewhere.' : 'Search purchases by item, store, brand or category.'}
-        onBack={() => selectedStore ? setSelectedStore(null) : router.back()}
-      />
-
+    <AppScreen scroll keyboard padded={false} contentContainerStyle={styles.scroll} footer={<ShopDock id={id} active="Analytics" />}>
+      <IllustratedHeader title={selectedStore ?? 'Analytics'} art="analytics" tint={colors.lavenderTint}
+        subtitle={selectedStore ? 'Observed prices and purchase history' : 'Your household spending at a glance'}
+        onBack={() => selectedStore ? setSelectedStore(null) : router.back()} />
+      <View style={styles.periods}>
+        {periods.map(({ label, days: length }) => (
+          <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: days === length }}
+            onPress={() => { setDays(length); setSelectedStore(null); }}
+            style={[styles.periodButton, days === length && styles.periodActive]}>
+            <Text style={[type.caption, days === length && { color: colors.onPrimary }]}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
       {currencies.length > 1 && (
         <View style={styles.currencyRow} accessibilityLabel="Receipt currency">
           {currencies.map((option) => (
@@ -224,25 +246,12 @@ export default function AnalyticsScreen() {
       )}
       <Text style={styles.currencyNote}>Amounts in {currency}</Text>
       <View style={styles.controls}>
-        <Pressable style={styles.dropdown} onPress={() => setMenuOpen((value) => !value)}>
-          <View style={styles.dropdownIcon}><Feather name="sliders" size={16} color={colors.primary} /></View>
-          <Text style={styles.dropdownText}>{selectedStore ? 'Store items' : mode}</Text>
-          <Feather name={menuOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.subtle} />
-        </Pressable>
-        {menuOpen && !selectedStore && (
-          <View style={styles.dropdownMenu}>
-            {modes.map((option) => (
-              <Pressable
-                key={option}
-                style={[styles.dropdownOption, option === mode && styles.dropdownOptionActive]}
-                onPress={() => { setMode(option); setMenuOpen(false); setQuery(''); }}
-              >
-                <Text style={[styles.dropdownOptionText, option === mode && styles.dropdownOptionTextActive]}>{option}</Text>
-                {option === mode && <Feather name="check" size={16} color={colors.primary} />}
-              </Pressable>
-            ))}
-          </View>
-        )}
+        {!selectedStore && <View style={styles.modeRow}>
+          {modes.map((option) => <Pressable key={option} accessibilityRole="button" accessibilityState={{ selected: option === mode }}
+            onPress={() => { setMode(option); setQuery(''); }} style={[styles.modePill, option === mode && { backgroundColor: colors.lavenderTint }]}>
+            <Text style={type.caption}>{option}</Text>
+          </Pressable>)}
+        </View>}
         <TextField
           placeholder={selectedStore ? `Search ${selectedStore}` : `Search ${mode.toLowerCase()}`}
           leftIcon="search"
@@ -255,7 +264,7 @@ export default function AnalyticsScreen() {
         <StoreDetail store={selectedStore} summary={selectedStoreSummary} items={filteredItems} comparison={itemPriceComparison} />
       ) : (
         <>
-          {mode === 'Overview' && <Overview metrics={metrics} receipts={receipts} onOpenStore={setSelectedStore} />}
+          {mode === 'Overview' && <Overview metrics={metrics} receipts={receipts} onOpenStore={setSelectedStore} currency={currency} previousSpend={previousSpend} onOpenCategories={() => setMode('Categories')} />}
           {mode === 'Items' && <ItemResults items={filteredItems} comparison={itemPriceComparison} />}
           {mode === 'Stores' && <StoreResults stores={metrics.stores} search={search} onOpenStore={setSelectedStore} />}
           {mode === 'Brands' && <SimpleSpendResults title="Brand spend" rows={metrics.brands} search={search} empty="Parsed receipt brands will appear here." />}
@@ -266,24 +275,27 @@ export default function AnalyticsScreen() {
   );
 }
 
-function Overview({ metrics, receipts, onOpenStore }: {
-  metrics: AnalyticsMetrics;
+function Overview({ metrics, receipts, onOpenStore, currency, previousSpend, onOpenCategories }: {
+  metrics: AnalyticsMetrics & { categories: [string, number][] };
+  currency: string;
+  previousSpend: number | null;
+  onOpenCategories: () => void;
   receipts: Receipt[];
   onOpenStore: (store: string) => void;
 }) {
   return (
     <>
-      <View style={styles.statRow}>
-        <StatCard tone="dark" label="TOTAL SPEND" value={`$${metrics.totalSpend.toFixed(2)}`} hint={`${receipts.length} ${receipts.length === 1 ? 'receipt' : 'receipts'}`} />
-        <View style={{ width: spacing.sm }} />
-        <StatCard tone="warm" label="AVG. TRIP" value={`$${metrics.average.toFixed(2)}`} hint={receipts.length ? 'Per receipt' : 'No data yet'} />
-      </View>
-      <View style={styles.statRow}>
-        <StatCard tone="warm" label="PARSED LINES" value={String(metrics.parsedLines)} hint="Receipt products" />
-        <View style={{ width: spacing.sm }} />
-        <StatCard tone="dark" label="AVG. ITEM LINE" value={`$${metrics.averageLinePrice.toFixed(2)}`} hint={`${metrics.pricedItems} priced lines`} />
+      <View style={styles.summary}>
+        <ShopArt name="groceries" size={54} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.summaryLabel}>Total spend · {currency}</Text>
+          <Text style={styles.summaryValue}>${metrics.totalSpend.toFixed(2)}</Text>
+          {previousSpend !== null && <Text style={styles.summaryLabel}>Previous period: ${previousSpend.toFixed(2)}</Text>}
+        </View>
+        <View style={styles.receiptStat}><Text style={type.h2}>{receipts.length}</Text><Text style={type.caption}>Priced receipts</Text></View>
       </View>
 
+      <CategoryChart rows={metrics.categories} onOpen={onOpenCategories} />
       <SpendingTrend receipts={receipts} />
 
       <Panel>
@@ -328,6 +340,48 @@ function Overview({ metrics, receipts, onOpenStore }: {
         ))}
       </Panel>
     </>
+  );
+}
+
+function CategoryChart({ rows, onOpen }: { rows: [string, number][]; onOpen: () => void }) {
+  const positive = rows.filter(([, amount]) => amount > 0);
+  const total = positive.reduce((sum, [, amount]) => sum + amount, 0);
+  if (!total) return null;
+  const top = positive.slice(0, 4);
+  const other = positive.slice(4).reduce((sum, [, amount]) => sum + amount, 0);
+  const groups: [string, number][] = other ? [...top, ['More categories', other]] : top;
+  let offset = 0;
+  const segments = groups.flatMap(([name, amount], index) => {
+    const start = offset;
+    const sweep = amount / total * 360;
+    offset += sweep;
+    return [
+      { key: `${name}:${index}:a`, start, sweep: Math.min(180, sweep), tint: chartColors[index] },
+      ...(sweep > 180 ? [{ key: `${name}:${index}:b`, start: start + 180, sweep: sweep - 180, tint: chartColors[index] }] : []),
+    ];
+  });
+  return (
+    <Panel>
+      <SectionHeader title="Spending by category" trailing={<Pressable accessibilityRole="button" onPress={onOpen}><Text style={type.button}>View all →</Text></Pressable>} />
+      <View style={styles.chart}>
+        <View accessible={false} style={styles.donut}>
+          {segments.map(({ key, start, sweep, tint }) => <View key={key} style={[styles.arc, { transform: [{ rotate: `${start}deg` }] }]}>
+            <View style={styles.clip}>
+              <View style={[styles.arcDisc, { transform: [{ rotate: `${sweep - 180}deg` }] }]}>
+                <View style={[styles.half, { backgroundColor: tint }]} />
+              </View>
+            </View>
+          </View>)}
+          <View style={styles.donutCenter}><Text style={type.bodyStrong} adjustsFontSizeToFit numberOfLines={1}>${total.toFixed(2)}</Text><Text style={type.caption}>Categorized</Text></View>
+        </View>
+        <View style={styles.legend}>
+          {groups.map(([name, amount], index) => <View key={`${name}:${index}`} style={styles.legendRow}>
+            <View style={[styles.dot, { backgroundColor: chartColors[index] }]} />
+            <Text style={[type.bodySmall, { flex: 1 }]}>{name}</Text><Text style={type.caption}>{Math.round(amount / total * 100)}%</Text>
+          </View>)}
+        </View>
+      </View>
+    </Panel>
   );
 }
 
@@ -493,14 +547,25 @@ const styles = StyleSheet.create({
   historyRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.xs },
   scroll: { paddingHorizontal: spacing.xl, paddingTop: spacing.md, paddingBottom: spacing.xxl },
   controls: { marginBottom: spacing.lg, zIndex: 10 },
-  dropdown: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.hairline, borderRadius: radii.xl, paddingHorizontal: spacing.md, minHeight: 52, marginBottom: spacing.sm },
-  dropdownIcon: { width: 32, height: 32, borderRadius: radii.pill, backgroundColor: colors.primaryTint, alignItems: 'center', justifyContent: 'center' },
-  dropdownText: { ...type.bodyStrong, color: colors.ink, flex: 1 },
-  dropdownMenu: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.hairline, borderRadius: radii.xl, marginBottom: spacing.sm, overflow: 'hidden' },
-  dropdownOption: { minHeight: 46, paddingHorizontal: spacing.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  dropdownOptionActive: { backgroundColor: colors.primaryTint },
-  dropdownOptionText: { ...type.body, color: colors.ink },
-  dropdownOptionTextActive: { ...type.bodyStrong, color: colors.primary },
+  periods: { flexDirection: 'row', flexWrap: 'wrap', backgroundColor: colors.surfaceInk, borderRadius: radii.lg, padding: spacing.xs, marginBottom: spacing.sm },
+  periodButton: { flex: 1, minWidth: 54, minHeight: 42, justifyContent: 'center', alignItems: 'center', borderRadius: radii.md, paddingHorizontal: 3 },
+  periodActive: { backgroundColor: colors.primary },
+  modeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginBottom: spacing.sm },
+  modePill: { minHeight: 40, justifyContent: 'center', borderRadius: radii.pill, backgroundColor: colors.surface, paddingHorizontal: spacing.sm },
+  summary: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, padding: spacing.md, marginBottom: spacing.md, borderRadius: radii.xl, backgroundColor: colors.primary },
+  summaryLabel: { ...type.caption, color: colors.onPrimary },
+  summaryValue: { ...type.h1, color: colors.onPrimary },
+  receiptStat: { alignItems: 'center', padding: spacing.sm, borderRadius: radii.md, backgroundColor: colors.primaryTint },
+  chart: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
+  donut: { width: 116, height: 116, justifyContent: 'center', alignItems: 'center', borderRadius: 58, backgroundColor: colors.hairline, overflow: 'hidden' },
+  arc: { position: 'absolute', width: 116, height: 116 },
+  clip: { position: 'absolute', right: 0, top: 0, width: 58, height: 116, overflow: 'hidden' },
+  arcDisc: { position: 'absolute', right: 0, width: 116, height: 116 },
+  half: { position: 'absolute', right: 0, width: 58, height: 116, borderTopRightRadius: 58, borderBottomRightRadius: 58 },
+  donutCenter: { width: 80, height: 80, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.surface, borderRadius: 40 },
+  legend: { flex: 1, minWidth: 125, gap: spacing.xs },
+  legendRow: { flexDirection: 'row', gap: spacing.xs, alignItems: 'center' },
+  dot: { width: 9, height: 9, borderRadius: radii.pill },
   statRow: { flexDirection: 'row', marginBottom: spacing.lg },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.md },
   compareRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, paddingVertical: spacing.md },

@@ -67,7 +67,7 @@ const styles = StyleSheet.create({
   labelWarm: { color: colors.accentInk },
   value: {
     ...type.h2,
-    fontFamily: 'Fraunces_600SemiBold',
+    fontFamily: 'Manrope_700Bold',
     fontSize: 24,
     lineHeight: 28,
     marginTop: spacing.sm,

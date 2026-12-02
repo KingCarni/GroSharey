@@ -1,10 +1,5 @@
 import { Platform, TextStyle, ViewStyle } from 'react-native';
 import {
-  Fraunces_500Medium,
-  Fraunces_600SemiBold,
-  Fraunces_700Bold,
-} from '@expo-google-fonts/fraunces';
-import {
   Manrope_400Regular,
   Manrope_500Medium,
   Manrope_600SemiBold,
@@ -14,18 +9,25 @@ import {
 // ---------- Palette ----------
 // Forest and cream anchor the palette. Lime, sunshine, and tangerine distinguish features.
 export const colors = {
+  fresh: '#65C83D',
+  lavender: '#9775DE',
+  sky: '#42B5E8',
+  peachTint: '#FFE8D7',
+  lavenderTint: '#EEE2F9',
+  skyTint: '#DBF3FC',
+  yellowTint: '#FFF1C7',
   lime: '#B9E769',
-  sunshine: '#FFD45C',
-  tangerine: '#FF9254',
+  sunshine: '#FFC83D',
+  tangerine: '#FF782C',
   // Surfaces
-  bg: '#FFF9EE',
+  bg: '#FAFAF7',
   bgWarm: '#FFF0D5',        // warm cream (panels, inputs)
   surface: '#FFFFFF',
   surfaceInk: '#F7F4EA',    // subtle warm surface
   surfaceElevated: '#FFFFFF',
 
   // Text
-  ink: '#172D24',
+  ink: '#102A20',
   inkMuted: '#3E4F49',
   muted: '#657069',
   subtle: '#64746A',
@@ -37,10 +39,10 @@ export const colors = {
   hairlineStrong: '#CFD5CB',
 
   // Brand
-  primary: '#164B35',
+  primary: '#064E2B',
   primaryDark: '#0E2A24',
   primarySoft: '#CEE2B5',
-  primaryTint: '#EAF5D9',
+  primaryTint: '#E8F7CE',
 
   // Accent (warm terracotta, used sparingly)
   accent: '#B85E3A',
@@ -79,12 +81,8 @@ export const radii = {
 } as const;
 
 // ---------- Typography ----------
-// Serif: Fraunces (warm, expressive display)
-// Sans:  Manrope  (calm, geometric body)
+// Manrope keeps headings, labels, and body copy in one family.
 export const fonts = {
-  serif: 'Fraunces_500Medium',
-  serifSemi: 'Fraunces_600SemiBold',
-  serifBold: 'Fraunces_700Bold',
   sans: 'Manrope_400Regular',
   sansMed: 'Manrope_500Medium',
   sansSemi: 'Manrope_600SemiBold',
@@ -94,21 +92,21 @@ export const fonts = {
 // Named text styles — use these instead of ad-hoc font sizes.
 export const type = {
   display: {
-    fontFamily: fonts.serifBold,
+    fontFamily: fonts.sansBold,
     fontSize: 34,
     lineHeight: 40,
     color: colors.ink,
     letterSpacing: -0.6,
   } as TextStyle,
   h1: {
-    fontFamily: fonts.serifSemi,
+    fontFamily: fonts.sansBold,
     fontSize: 28,
     lineHeight: 34,
     color: colors.ink,
     letterSpacing: -0.4,
   } as TextStyle,
   h2: {
-    fontFamily: fonts.serifSemi,
+    fontFamily: fonts.sansBold,
     fontSize: 22,
     lineHeight: 28,
     color: colors.ink,
@@ -148,9 +146,8 @@ export const type = {
     fontFamily: fonts.sansSemi,
     fontSize: 11,
     lineHeight: 14,
-    letterSpacing: 1.6,
+    letterSpacing: 0.35,
     color: colors.muted,
-    textTransform: 'uppercase',
   } as TextStyle,
   button: {
     fontFamily: fonts.sansSemi,
@@ -200,9 +197,6 @@ export const shadows = {
 // ---------- Fonts loader map ----------
 // Imported here so App root can register with expo-font in one call.
 export const fontMap = {
-  Fraunces_500Medium,
-  Fraunces_600SemiBold,
-  Fraunces_700Bold,
   Manrope_400Regular,
   Manrope_500Medium,
   Manrope_600SemiBold,

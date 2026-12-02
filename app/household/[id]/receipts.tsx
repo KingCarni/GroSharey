@@ -15,7 +15,6 @@ import {
   View,
 } from 'react-native';
 import {
-  AppHeader,
   AppScreen,
   EmptyState,
   LoadingState,
@@ -28,6 +27,7 @@ import {
 } from '../../../src/components/ui';
 import { useAuth } from '../../../src/lib/auth';
 import { supabase } from '../../../src/lib/supabase';
+import { IllustratedHeader, ShopDock, ShopIcon } from '../../../src/components/ui/ShopVisuals';
 import { colors, radii, spacing, type } from '../../../src/theme';
 
 type Receipt = {
@@ -42,6 +42,7 @@ type Receipt = {
   parse_confidence: number | null;
   storage_path: string | null;
   raw_text?: string | null;
+  receipt_items?: { count: number }[];
 };
 
 type ReceiptItem = {
@@ -94,6 +95,8 @@ export default function ReceiptsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { user } = useAuth();
+  const [search, setSearch] = useState('');
+  const [onlyReview, setOnlyReview] = useState(false);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [canParse, setCanParse] = useState(false);
   const [storeName, setStoreName] = useState('');
@@ -145,7 +148,7 @@ export default function ReceiptsScreen() {
   async function loadReceipts() {
     const { data, error } = await supabase
       .from('receipts')
-      .select('*')
+      .select('*, receipt_items(count)')
       .eq('household_id', id)
       .is('deleted_at', null)
       .order('purchased_at', { ascending: false });
@@ -429,45 +432,57 @@ export default function ReceiptsScreen() {
   }
 
   const summaries = useMemo(() => {
-    const byCurrency = new Map<string, { spend: number; count: number }>();
+    const now = new Date();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const previousStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    const byCurrency = new Map<string, { current: number | null; previous: number | null }>();
     for (const receipt of receipts) {
       if (receipt.total_amount == null) continue;
-      const currency = receipt.currency || 'CAD';
-      const summary = byCurrency.get(currency) ?? { spend: 0, count: 0 };
-      summary.spend += Number(receipt.total_amount);
-      summary.count += 1;
-      byCurrency.set(currency, summary);
+      const date = new Date(receipt.purchased_at);
+      const period = date >= monthStart && date < monthEnd ? 'current'
+        : date >= previousStart && date < monthStart ? 'previous' : null;
+      if (!period) continue;
+      const key = receipt.currency || 'CAD';
+      const summary = byCurrency.get(key) ?? { current: null, previous: null };
+      summary[period] = (summary[period] ?? 0) + Number(receipt.total_amount);
+      byCurrency.set(key, summary);
     }
-    return Array.from(byCurrency);
+    return [...byCurrency];
   }, [receipts]);
 
   if (initialLoading) return <AppScreen><LoadingState label="Loading receipts" /></AppScreen>;
 
   return (
-    <AppScreen padded={false}>
+    <AppScreen padded={false} keyboard footer={<ShopDock id={id} active="Receipts" />}>
       <FlatList
-        data={receipts}
+        data={receipts.filter((receipt) =>
+          (!search.trim() || (receipt.store_name ?? '').toLowerCase().includes(search.trim().toLowerCase()))
+          && (!onlyReview || receipt.parse_status === 'failed' || (receipt.parse_confidence != null && receipt.parse_confidence < 0.7)))}
         keyExtractor={(item) => item.id}
         contentContainerStyle={[styles.scroll, receipts.length === 0 && styles.scrollGrow]}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshReceipts} />}
         ListHeaderComponent={<>
-          <AppHeader title="Receipts" eyebrow="TRACK SPEND" subtitle={canParse ? 'Capture, parse, review and correct every shopping trip.' : 'Store receipt photos and totals for free. AI line-item parsing is included with GroSharey Shared.'} onBack={() => router.back()} />
+          <IllustratedHeader title="Receipts" subtitle="Your household’s shopping history" art="receipt" onBack={() => router.back()} />
+          <View style={styles.summaryRow}>
+            <SummaryBox label="Receipts" value={String(receipts.length)} tint={colors.primaryTint} />
+            <SummaryBox label="Known stores" value={String(new Set(receipts.map((receipt) => receipt.store_name?.trim().toLowerCase()).filter(Boolean)).size)} tint={colors.skyTint} />
+          </View>
           {summaries.map(([currency, summary]) => (
             <View key={currency} style={styles.summaryRow}>
-              <SummaryBox label={`TOTAL · ${currency}`} value={`$${summary.spend.toFixed(2)}`} />
-              <SummaryBox label="AVG. TRIP" value={`$${(summary.spend / summary.count).toFixed(2)}`} />
-              <SummaryBox label="LOGGED" value={String(summary.count)} />
+              {summary.current !== null && <SummaryBox label={`This month · ${currency}`} value={`$${summary.current.toFixed(2)}`} tint={colors.yellowTint} />}
+              {summary.previous !== null && <SummaryBox label={`Last month · ${currency}`} value={`$${summary.previous.toFixed(2)}`} tint={colors.lavenderTint} />}
             </View>
           ))}
-          <Panel tone="warm">
-            <SectionHeader eyebrow="NEW RECEIPT" title={pendingImage ? 'Review your receipt' : 'Capture a receipt'} />
-            {pendingImage ? <>
+          <View style={styles.captureActions}>
+            <View style={{ flex: 1 }}><PrimaryButton label={pendingImage ? 'Retake photo' : 'Scan receipt'} icon="camera" onPress={selectFromCamera} /></View>
+            <ShopIcon icon="image" label="Choose from photos" onPress={selectFromLibrary} />
+          </View>
+          {pendingImage && <Panel tone="warm">
+            <SectionHeader title="Review your receipt" />
+            <>
               <Image source={{ uri: pendingImage.uri }} style={styles.pendingImage} resizeMode="contain" />
-              <View style={styles.captureActions}>
-                <SecondaryButton label="Retake" icon="camera" onPress={selectFromCamera} fullWidth={false} />
-                <SecondaryButton label="Choose another" icon="image" onPress={selectFromLibrary} fullWidth={false} />
-              </View>
               <View style={styles.formRow}>
                 <TextField containerStyle={{ flex: 1 }} label="Store (optional)" placeholder="Safeway…" leftIcon="shopping-bag" value={storeName} onChangeText={setStoreName} />
                 <TextField containerStyle={styles.totalField} label="Total (optional)" placeholder="0.00" leftIcon="dollar-sign" keyboardType="decimal-pad" value={total} onChangeText={setTotal} />
@@ -475,20 +490,21 @@ export default function ReceiptsScreen() {
               <PrimaryButton label={canParse ? 'Save & parse receipt' : 'Save receipt'} icon="check" onPress={savePendingReceipt} loading={busy} />
               {!canParse && <Text style={styles.upgradeHint}>Upgrade to GroSharey Shared to automatically read line items, brands, quantities and prices.</Text>}
               <Pressable onPress={() => setPendingImage(null)} style={styles.cancelCapture}><Text style={styles.cancelCaptureText}>Cancel</Text></Pressable>
-            </> : <>
-              <Text style={styles.captureHelp}>{canParse ? 'Take a photo or choose one from your phone. GroSharey will OCR the receipt and extract line-item prices automatically.' : 'Take a photo or choose one from your phone. Free accounts can store the receipt and enter store/total manually.'}</Text>
-              <PrimaryButton label="Take photo" icon="camera" onPress={selectFromCamera} />
-              <SecondaryButton label="Choose from photos" icon="image" onPress={selectFromLibrary} variant="outline" />
-            </>}
-          </Panel>
-          <SectionHeader eyebrow="HISTORY" title="Recent receipts" trailing={<Text style={type.caption}>{receipts.length} total</Text>} />
+            </>
+          </Panel>}
+          <View style={styles.captureActions}>
+            <TextField containerStyle={{ flex: 1 }} label="Search receipt history" placeholder="Search stores" leftIcon="search" value={search} onChangeText={setSearch} />
+            <ShopIcon icon={onlyReview ? 'check-circle' : 'filter'} label={onlyReview ? 'Show all receipts' : 'Show receipts needing review'} onPress={() => setOnlyReview((value) => !value)} />
+          </View>
+          <SectionHeader title={onlyReview ? 'Needs review' : 'Recent receipts'} />
         </>}
-        ListEmptyComponent={<EmptyState icon="file-text" title="No receipts yet" body={canParse ? 'Capture your first receipt above. Parsed prices will feed spending and price analytics.' : 'Capture your first receipt above. You can store photos and totals on the free plan.'} />}
+        ListEmptyComponent={<EmptyState icon="file-text" title={search || onlyReview ? 'No matching receipts' : 'No receipts yet'} body={search || onlyReview ? 'Try a different search or clear the review filter.' : canParse ? 'Capture your first receipt above. Parsed prices will feed spending and price analytics.' : 'Capture your first receipt above. You can store photos and totals on the free plan.'} />}
         renderItem={({ item }) => <ReceiptCard
           storeName={item.store_name}
           totalAmount={item.total_amount}
           currency={item.currency}
           purchasedAt={item.purchased_at}
+          itemCount={item.receipt_items?.[0]?.count}
           parseStatus={item.parse_status}
           needsReview={item.parse_confidence != null && item.parse_confidence < 0.7}
           thumbUri={thumbs[item.id] ?? null}
@@ -575,8 +591,8 @@ function toEditableItem(item: ReceiptItem): EditableReceiptItem {
   };
 }
 
-function SummaryBox({ label, value }: { label: string; value: string }) {
-  return <View style={styles.summaryBox}><Text style={styles.summaryLabel}>{label}</Text><Text style={styles.summaryValue} numberOfLines={1}>{value}</Text></View>;
+function SummaryBox({ label, value, tint }: { label: string; value: string; tint: string }) {
+  return <View style={[styles.summaryBox, { backgroundColor: tint }]}><Text style={styles.summaryLabel}>{label}</Text><Text style={styles.summaryValue} numberOfLines={1}>{value}</Text></View>;
 }
 
 function MoneyCell({ label, value, currency = 'CAD', strong = false }: { label: string; value?: number | null; currency?: string; strong?: boolean }) {
@@ -637,7 +653,7 @@ function friendlyStatus(status?: string) {
 const styles = StyleSheet.create({
   scroll: { paddingHorizontal: spacing.xl, paddingTop: spacing.md, paddingBottom: spacing.xxl },
   scrollGrow: { flexGrow: 1 },
-  summaryRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.lg },
+  summaryRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.sm },
   summaryBox: { flex: 1, minWidth: 0, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.hairline, borderRadius: radii.lg, padding: spacing.md },
   summaryLabel: { ...type.caption, color: colors.subtle, fontSize: 9, letterSpacing: 0.8 },
   summaryValue: { ...type.h3, color: colors.primary, fontSize: 17, marginTop: 4 },

@@ -1,9 +1,8 @@
 import { Feather } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Alert, Animated, Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Alert, Animated, Pressable, ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
 import {
-  AppHeader,
   AppScreen,
   EmptyState,
   GroceryItemRow,
@@ -15,6 +14,7 @@ import {
 } from '../../src/components/ui';
 import { dispatchQueuedPushNotifications } from '../../src/lib/notifications';
 import { supabase } from '../../src/lib/supabase';
+import { categoryVisual, IllustratedHeader, listVisual, ShopArt, ShopDock, ShopIcon } from '../../src/components/ui/ShopVisuals';
 import { colors, radii, spacing, type } from '../../src/theme';
 import type { GroceryItem, ShoppingSession } from '../../src/types/database';
 
@@ -31,7 +31,9 @@ type ItemDraft = {
 export default function GroceryListScreen() {
   const { id, title } = useLocalSearchParams<{ id: string; title?: string }>();
   const router = useRouter();
-  const [listInfo, setListInfo] = useState<{ name: string; household_id: string } | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const [listInfo, setListInfo] = useState<{ name: string; household_id: string; households: { name: string } | null } | null>(null);
   const [listDraft, setListDraft] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [items, setItems] = useState<GroceryItem[]>([]);
@@ -49,11 +51,11 @@ export default function GroceryListScreen() {
     let cancelled = false;
     async function initial() {
       const [list] = await Promise.all([
-        supabase.from('grocery_lists').select('name, household_id').eq('id', id).is('deleted_at', null).maybeSingle(),
+        supabase.from('grocery_lists').select('name, household_id, households(name)').eq('id', id).is('deleted_at', null).maybeSingle(),
         loadItems(),
         loadSession(),
       ]);
-      if (!cancelled) setListInfo(list.data);
+      if (!cancelled) setListInfo(list.data as unknown as typeof listInfo);
       if (!cancelled) setInitialLoading(false);
     }
     void initial();
@@ -102,11 +104,11 @@ export default function GroceryListScreen() {
       .update({ name: listDraft.trim() })
       .eq('id', id)
       .is('deleted_at', null)
-      .select('name, household_id')
+      .select('name, household_id, households(name)')
       .single();
     setRenaming(false);
     if (error) return Alert.alert('Could not rename list', error.message);
-    setListInfo(data);
+    setListInfo(data as unknown as typeof listInfo);
     setListDraft(null);
   }
 
@@ -243,24 +245,29 @@ export default function GroceryListScreen() {
     }
   }
 
-  const sections = useMemo(() => {
-    const categories = new Map<string, GroceryItem[]>();
-    const completed: GroceryItem[] = [];
+  const categoryName = (item: GroceryItem) => item.category?.trim() || 'Other';
+  const categories = useMemo(() => {
+    const groups = new Map<string, GroceryItem[]>();
     for (const item of items) {
-      if (item.is_completed) {
-        completed.push(item);
-        continue;
-      }
-      const title = item.category?.trim() || 'To pick up';
-      const group = categories.get(title) ?? [];
+      const name = categoryName(item);
+      const group = groups.get(name) ?? [];
       group.push(item);
-      categories.set(title, group);
+      groups.set(name, group);
     }
-    const groups = Array.from(categories, ([title, data]) => ({ key: `category:${title}`, title, data }));
-    if (completed.length) groups.push({ key: 'completed', title: 'Picked up', data: completed });
-    return groups;
+    return [...groups];
   }, [items]);
-  const completedCount = sections.find((section) => section.key === 'completed')?.data.length ?? 0;
+  const completedCount = items.filter((item) => item.is_completed).length;
+  const matching = categoryFilter && categories.some(([name]) => name === categoryFilter)
+    ? items.filter((item) => categoryName(item) === categoryFilter) : items;
+  const sections = session ? [
+    { key: 'remaining', title: 'Remaining', data: matching.filter((item) => !item.is_completed) },
+    { key: 'completed', title: 'Picked up', data: matching.filter((item) => item.is_completed) },
+  ].filter(({ data }) => data.length > 0) : categories.map(([name, group]) => ({
+    key: name, title: name, data: collapsed.includes(name) ? [] : group,
+  }));
+  function openReceipts() {
+    if (listInfo) router.push({ pathname: '/household/[id]/receipts', params: { id: listInfo.household_id } });
+  }
   const remaining = items.length - completedCount;
   const progress = items.length ? completedCount / items.length : 0;
   const stocked = items.length > 0 && remaining === 0;
@@ -294,12 +301,14 @@ export default function GroceryListScreen() {
   }
 
   return (
-    <AppScreen keyboard padded={false}>
+    <AppScreen keyboard padded={false} footer={!session && listInfo ? <ShopDock id={listInfo.household_id} active="Lists" /> : undefined}>
       <View style={styles.body}>
         <View style={styles.headerBlock}>
-          <AppHeader title={listInfo?.name ?? title ?? 'Shopping list'} onBack={() => router.back()} compact
-            right={listInfo && listDraft === null ? <SecondaryButton label="Rename" icon="edit-2" fullWidth={false}
-              onPress={() => setListDraft(listInfo.name)} /> : undefined} />
+          <View style={styles.brandRow}>
+            <ShopIcon icon="arrow-left" label="Go back" onPress={() => router.back()} />
+            <Text style={[type.h3, styles.brand]}>GroSharey</Text>
+            {listInfo && <ShopIcon icon="edit-2" label="Rename list" onPress={() => setListDraft(listInfo.name)} />}
+          </View>
           {listDraft !== null && (
             <View style={styles.renameForm}>
               <TextField label="List name" value={listDraft} onChangeText={setListDraft} onSubmitEditing={renameList} returnKeyType="done" autoFocus />
@@ -318,48 +327,57 @@ export default function GroceryListScreen() {
           stickySectionHeadersEnabled={false}
           keyboardShouldPersistTaps="handled"
           ListHeaderComponent={<>
-            <View style={[styles.progressCard, session && styles.progressActive]}>
-              <Text style={[styles.progressTitle, session && styles.onForest]}>{session ? 'Shopping in progress' : 'List progress'}</Text>
-              <Text accessibilityLiveRegion="polite" style={[styles.remaining, session && styles.onForest]}>{stocked ? 'You’re all stocked up!' : `${remaining} left to pick up`}</Text>
-              <View style={styles.progressRow}>
-                <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(progress * 100) }} style={[styles.progressTrack, session && styles.activeTrack]}>
-                  <Animated.View style={[
-                    styles.progressFill,
-                    session && styles.activeFill,
-                    { width: animatedProgress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) },
-                  ]} />
+            <IllustratedHeader title={session ? 'Shopping Mode' : listInfo?.name ?? title ?? 'Shopping list'}
+              subtitle={session ? `${listInfo?.name ?? title ?? 'Shopping list'} · Active trip` : listInfo?.households?.name}
+              art={session ? 'mascot' : listVisual(listInfo?.name ?? title ?? '').art}
+              tint={session ? colors.lime : colors.primaryTint} />
+            <View style={styles.progressCard}>
+              {stocked && <ShopArt name="celebrate" size={48} />}
+              <View style={{ flex: 1 }}>
+                <Text style={type.bodyStrong}>{stocked ? 'All stocked up!' : 'Shopping progress'}</Text>
+                <Text accessibilityLiveRegion="polite" style={type.caption}>
+                  {completedCount} of {items.length} picked up · {remaining} remaining
+                </Text>
+                <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(progress * 100) }} style={styles.progressTrack}>
+                  <Animated.View style={[styles.progressFill, { width: animatedProgress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }]} />
                 </View>
-                <Text style={[styles.progressLabel, session && styles.onForest]}>{completedCount}/{items.length}</Text>
               </View>
+              <Text style={type.h2}>{Math.round(progress * 100)}%</Text>
             </View>
-
-            <Pressable
-              onPress={session ? finishShopping : startShopping}
-              disabled={sessionBusy}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: sessionBusy, busy: sessionBusy }}
-              style={({ pressed }) => [
-                styles.shopButton,
-                session ? styles.shopButtonActive : styles.shopButtonIdle,
-                pressed && styles.shopButtonPressed,
-                sessionBusy && { opacity: 0.6 },
-              ]}
-            >
-              <Feather name={session ? 'check-circle' : 'shopping-bag'} size={18} color={session ? colors.ink : colors.onPrimary} />
-              <View style={styles.shopButtonText}>
-                <Text style={[styles.shopTitle, session && styles.activeShopText]}>{session ? 'Finish shopping' : 'I’m going shopping'}</Text>
-                <Text style={[styles.shopSub, session && styles.activeShopText]}>{session ? 'Finish this trip and clear picked-up items' : 'Notify your household you’re on the way'}</Text>
-              </View>
-              <Feather name={session ? 'check' : 'arrow-right'} size={18} color={session ? colors.ink : colors.onPrimary} />
-            </Pressable>
+            {!session && <View style={styles.actionRow}>
+              <View style={{ flex: 1 }}><PrimaryButton label="Start shopping" icon="shopping-cart" loading={sessionBusy} onPress={startShopping} /></View>
+              {listInfo && <View style={{ flex: 1 }}><SecondaryButton label="Add receipt" icon="camera" onPress={openReceipts} /></View>}
+            </View>}
+            {session && categories.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: !categoryFilter }} onPress={() => setCategoryFilter(null)} style={[styles.filter, !categoryFilter && styles.filterActive]}><Text style={type.caption}>All</Text></Pressable>
+              {categories.map(([name, group]) => <Pressable key={name} accessibilityRole="button" accessibilityState={{ selected: categoryFilter === name }}
+                onPress={() => setCategoryFilter(name)} style={[styles.filter, categoryFilter === name && styles.filterActive]}>
+                <ShopArt name={categoryVisual(name).art} size={22} /><Text style={type.caption}>{name} · {group.length}</Text>
+              </Pressable>)}
+            </ScrollView>}
           </>}
           ListEmptyComponent={<EmptyState icon="clipboard" title="What are we picking up?" body="Add your first item below." />}
-          renderSectionHeader={({ section }) => <Text style={styles.groupTitle}>{section.title}</Text>}
+          renderSectionHeader={({ section }) => {
+            if (session) return <Text style={styles.groupTitle}>{section.title} ({section.data.length})</Text>;
+            const { art, tint } = categoryVisual(section.title);
+            const group = categories.find(([name]) => name === section.key)?.[1] ?? [];
+            return <Pressable accessibilityRole="button" accessibilityState={{ expanded: !collapsed.includes(section.key) }}
+              onPress={() => setCollapsed((values) => values.includes(section.key) ? values.filter((key) => key !== section.key) : [...values, section.key])}
+              style={[styles.category, { backgroundColor: tint }]}>
+              <ShopArt name={art} size={30} /><Text style={[type.bodyStrong, { flex: 1 }]}>{section.title}</Text>
+              <Text style={type.caption}>{group.filter((item) => item.is_completed).length} / {group.length}</Text>
+              <Feather name={collapsed.includes(section.key) ? 'chevron-right' : 'chevron-down'} size={18} color={colors.primary} />
+            </Pressable>;
+          }}
           renderItem={({ item }) => (
             <GroceryItemRow item={item} onToggle={toggleItem} onOpen={setSelectedItem} />
           )}
         />
 
+        {session && <View style={styles.actionRow}>
+          {listInfo && <ShopIcon icon="camera" label="Add receipt" onPress={openReceipts} />}
+          <View style={{ flex: 1 }}><PrimaryButton label="Finish shopping" icon="flag" loading={sessionBusy} onPress={finishShopping} /></View>
+        </View>}
         <View style={styles.addRow}>
           <TextField
             containerStyle={styles.addField}
@@ -389,30 +407,21 @@ export default function GroceryListScreen() {
 }
 
 const styles = StyleSheet.create({
-  body: { flex: 1, paddingHorizontal: spacing.xl, paddingTop: spacing.md },
+  body: { flex: 1, paddingHorizontal: spacing.md, paddingTop: spacing.sm },
   headerBlock: { marginBottom: 0 },
   renameForm: { marginBottom: spacing.md },
   renameActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'flex-end' },
-  progressCard: { backgroundColor: colors.lime, borderRadius: radii.xl, padding: spacing.lg },
-  progressActive: { backgroundColor: colors.primary },
-  progressTitle: { ...type.eyebrow, color: colors.ink },
-  remaining: { ...type.h2, marginBottom: spacing.xs },
-  onForest: { color: colors.onPrimary },
-  activeTrack: { backgroundColor: colors.primaryDark },
-  activeFill: { backgroundColor: colors.lime },
-  activeShopText: { color: colors.ink },
-  groupTitle: { ...type.eyebrow, color: colors.primary, paddingTop: spacing.md, paddingBottom: spacing.sm },
-  progressRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  progressTrack: { flex: 1, height: 8, borderRadius: radii.pill, backgroundColor: 'rgba(23,45,36,0.20)', overflow: 'hidden' },
-  progressFill: { height: '100%', backgroundColor: colors.primary },
-  progressLabel: { ...type.caption, color: colors.ink, fontFamily: 'Manrope_600SemiBold' },
-  shopButton: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderRadius: radii.xl, paddingVertical: spacing.md, paddingHorizontal: spacing.lg, marginTop: spacing.md, marginBottom: spacing.lg },
-  shopButtonIdle: { backgroundColor: colors.primary },
-  shopButtonActive: { backgroundColor: colors.sunshine },
-  shopButtonPressed: { opacity: 0.9 },
-  shopButtonText: { flex: 1 },
-  shopTitle: { ...type.h3, color: colors.onPrimary, fontSize: 16 },
-  shopSub: { ...type.bodySmall, color: 'rgba(247,244,234,0.75)', marginTop: 2 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.sm },
+  brand: { flex: 1, textAlign: 'center', color: colors.primary },
+  progressCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, backgroundColor: colors.surface, borderRadius: radii.xl, borderColor: colors.hairline, borderWidth: 1, padding: spacing.md, marginBottom: spacing.sm },
+  groupTitle: { ...type.h3, color: colors.primary, paddingVertical: spacing.sm },
+  progressTrack: { height: 8, marginTop: spacing.xs, borderRadius: radii.pill, backgroundColor: colors.primaryTint, overflow: 'hidden' },
+  progressFill: { height: '100%', borderRadius: radii.pill, backgroundColor: '#519D19' },
+  category: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: radii.lg, paddingHorizontal: spacing.sm, minHeight: 44, marginTop: spacing.sm },
+  actionRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.sm },
+  filters: { gap: spacing.xs, paddingVertical: spacing.xs },
+  filter: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 40, paddingHorizontal: spacing.sm, backgroundColor: colors.surface, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.hairline },
+  filterActive: { backgroundColor: colors.primaryTint },
   addRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, marginBottom: spacing.sm },
   addField: { flex: 1, marginBottom: 0 },
   addButton: { minHeight: 52, borderRadius: radii.lg, marginTop: 0 },

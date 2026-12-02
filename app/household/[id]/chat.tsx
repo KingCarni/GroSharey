@@ -10,7 +10,6 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
-  AppHeader,
   AppScreen,
   EmptyState,
   LoadingState,
@@ -20,6 +19,7 @@ import {
 } from '../../../src/components/ui';
 import { useAuth } from '../../../src/lib/auth';
 import { supabase } from '../../../src/lib/supabase';
+import { IllustratedHeader, ShopArt, ShopDock, ShortcutTile } from '../../../src/components/ui/ShopVisuals';
 import { colors, radii, spacing, type } from '../../../src/theme';
 
 type Message = {
@@ -33,6 +33,8 @@ type Message = {
 type ShoppingActivity = {
   id: string;
   body: string;
+  detail?: string;
+  category?: 'receipt';
   created_at: string;
 };
 
@@ -44,7 +46,9 @@ export default function HouseholdChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { user } = useAuth();
+  const [householdName, setHouseholdName] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
+  const [receiptActivity, setReceiptActivity] = useState<ShoppingActivity[]>([]);
   const [activities, setActivities] = useState<ShoppingActivity[]>([]);
   const [hasNewEntries, setHasNewEntries] = useState(false);
   const [body, setBody] = useState('');
@@ -55,21 +59,25 @@ export default function HouseholdChatScreen() {
   const latestId = useRef<string | undefined>(undefined);
   const timeline = useMemo<TimelineEntry[]>(() => [
     ...messages.map((row) => ({ kind: 'message' as const, row })),
-    ...activities.map((row) => ({ kind: 'activity' as const, row })),
-  ].sort((a, b) => Date.parse(a.row.created_at) - Date.parse(b.row.created_at)), [messages, activities]);
+    ...[...activities, ...receiptActivity].map((row) => ({ kind: 'activity' as const, row })),
+  ].sort((a, b) => Date.parse(a.row.created_at) - Date.parse(b.row.created_at)), [messages, activities, receiptActivity]);
 
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
     async function initial() {
-      await Promise.all([loadMessages(), loadActivities()]);
-      if (!cancelled) setInitialLoading(false);
+      const [household] = await Promise.all([
+        supabase.from('households').select('name').eq('id', id).maybeSingle(),
+        loadMessages(), loadActivities(), loadReceiptActivity(),
+      ]);
+      if (!cancelled) { setHouseholdName(household.data?.name ?? ''); setInitialLoading(false); }
     }
     void initial();
     const channel = supabase
       .channel(`household-chat:${id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'household_messages', filter: `household_id=eq.${id}` }, loadMessages)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'shopping_sessions', filter: `household_id=eq.${id}` }, loadActivities)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'receipts', filter: `household_id=eq.${id}` }, loadReceiptActivity)
       .subscribe();
     return () => {
       cancelled = true;
@@ -116,6 +124,20 @@ export default function HouseholdChatScreen() {
     }));
   }
 
+  async function loadReceiptActivity() {
+    const { data, error } = await supabase.from('receipts')
+      .select('id, created_at, store_name, total_amount, currency, profiles!receipts_uploaded_by_fkey(display_name)')
+      .eq('household_id', id).is('deleted_at', null).order('created_at', { ascending: false }).limit(25);
+    if (error) return;
+    const rows = data as unknown as { id: string; created_at: string; store_name: string | null; total_amount: number | null; currency: string;
+      profiles: { display_name: string | null } | null }[];
+    setReceiptActivity(rows.map((receipt) => ({
+      id: `receipt:${receipt.id}`, created_at: receipt.created_at, category: 'receipt',
+      body: `${receipt.profiles?.display_name?.trim() || 'A household member'} added a receipt`,
+      detail: [receipt.store_name, receipt.total_amount == null ? null : `${receipt.currency} $${Number(receipt.total_amount).toFixed(2)}`].filter(Boolean).join(' · '),
+    })));
+  }
+
   async function loadMessages() {
     const { data, error } = await supabase
       .from('household_messages')
@@ -148,13 +170,15 @@ export default function HouseholdChatScreen() {
   }
 
   return (
-    <AppScreen keyboard padded={false}>
+    <AppScreen keyboard padded={false} footer={<ShopDock id={id} />}>
       <View style={styles.header}>
-        <AppHeader
-          title="Household chat"
-          onBack={() => router.back()}
-          compact
-        />
+        <IllustratedHeader title={householdName || 'Household chat'} subtitle={householdName ? 'Household chat' : undefined}
+          art="mascot" onBack={() => router.back()} />
+        <View style={styles.shortcuts}>
+          <ShortcutTile title="Lists" art="cart" tint={colors.primaryTint} onPress={() => router.navigate({ pathname: '/', params: { section: 'lists', household: id } })} />
+          <ShortcutTile title="Receipts" art="receipt" tint={colors.peachTint} onPress={() => router.push({ pathname: '/household/[id]/receipts', params: { id } })} />
+          <ShortcutTile title="Household" art="household" tint={colors.lavenderTint} onPress={() => router.push({ pathname: '/household/[id]', params: { id } })} />
+        </View>
       </View>
 
       <FlatList
@@ -185,12 +209,22 @@ export default function HouseholdChatScreen() {
         }
         renderItem={({ item: entry, index }) => {
           const item = entry.row;
+          const previous = timeline[index - 1]?.row;
+          const today = new Date(item.created_at).toDateString();
+          const dayLabel = !previous || new Date(previous.created_at).toDateString() !== today
+            ? <View style={styles.day}><Text style={type.caption}>{today === new Date().toDateString() ? 'Today' : new Date(item.created_at).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</Text></View>
+            : null;
           if (entry.kind === 'activity') {
+            const receipt = entry.row.category === 'receipt';
             return (
-              <View style={styles.activity}>
-                <Feather name="shopping-bag" size={14} color={colors.primary} />
-                <Text style={styles.activityText}>{item.body} · {formatTime(item.created_at)}</Text>
-              </View>
+              <>{dayLabel}<View style={[styles.activity, receipt && { backgroundColor: colors.skyTint }]}>
+                <ShopArt name={receipt ? 'receipt' : 'cart'} size={42} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.activityText}>{item.body}</Text>
+                  {!!entry.row.detail && <Text style={type.caption}>{entry.row.detail}</Text>}
+                </View>
+                <Text style={type.caption}>{formatTime(item.created_at)}</Text>
+              </View></>
             );
           }
           const message = entry.row;
@@ -198,13 +232,13 @@ export default function HouseholdChatScreen() {
           const prev = timeline[index - 1];
           const showSender = prev?.kind !== 'message' || prev.row.sender_id !== message.sender_id;
           return (
-            <MessageBubble
+            <>{dayLabel}<MessageBubble
               body={message.body}
               mine={mine}
               senderLabel={mine ? 'You' : message.profiles?.display_name ?? 'Household member'}
               showSender={showSender}
               timestamp={formatTime(message.created_at)}
-            />
+            /></>
           );
         }}
       />
@@ -252,7 +286,9 @@ function formatTime(value: string) {
 }
 
 const styles = StyleSheet.create({
-  activity: { flexDirection: 'row', alignSelf: 'center', alignItems: 'center', gap: spacing.sm, backgroundColor: colors.primaryTint, borderRadius: radii.lg, padding: spacing.sm, marginBottom: spacing.md },
+  shortcuts: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.sm },
+  day: { alignSelf: 'center', backgroundColor: colors.surfaceInk, borderRadius: radii.pill, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, marginVertical: spacing.sm },
+  activity: { flexDirection: 'row', alignSelf: 'stretch', alignItems: 'center', gap: spacing.sm, backgroundColor: colors.primaryTint, borderRadius: radii.lg, padding: spacing.md, marginBottom: spacing.md },
   activityText: { ...type.caption, color: colors.primary, flexShrink: 1 },
   jump: { alignSelf: 'center', marginBottom: spacing.xs },
   header: { paddingHorizontal: spacing.xl, paddingTop: spacing.md },

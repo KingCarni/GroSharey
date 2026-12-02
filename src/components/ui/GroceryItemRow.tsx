@@ -1,6 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, radii, spacing, type } from '../../theme';
+import { categoryVisual, ShopArt } from './ShopVisuals';
 import type { GroceryItem } from '../../types/database';
 
 type Props = {
@@ -12,9 +13,8 @@ type Props = {
 
 export function GroceryItemRow({ item, onToggle, onOpen, testID }: Props) {
   const meta: string[] = [];
-  if (item.quantity != null) meta.push(`${item.quantity}${item.unit ? ` ${item.unit}` : ''}`);
   if (item.brand) meta.push(item.brand);
-  if (item.category) meta.push(item.category);
+  const quantity = item.quantity == null ? null : `${item.quantity}${item.unit ? ` ${item.unit}` : ''}`;
 
   return (
     <View style={[styles.row, item.is_completed && styles.rowDone]} testID={testID}>
@@ -26,10 +26,11 @@ export function GroceryItemRow({ item, onToggle, onOpen, testID }: Props) {
         style={({ pressed }) => [styles.checkboxPressable, pressed && styles.pressed]}
       >
         <View style={[styles.box, item.is_completed && styles.boxDone]}>
-          {item.is_completed && <Feather name="check" size={15} color={colors.ink} />}
+          {item.is_completed && <Feather name="check" size={15} color={colors.onPrimary} />}
         </View>
       </Pressable>
 
+      <ShopArt name={categoryVisual(item.category ?? item.name).art} size={33} />
       <Pressable
         onPress={() => onOpen?.(item)}
         accessibilityRole="button"
@@ -40,7 +41,7 @@ export function GroceryItemRow({ item, onToggle, onOpen, testID }: Props) {
           <Text style={[styles.name, item.is_completed && styles.nameDone]} numberOfLines={2}>
             {item.name}
           </Text>
-          <Feather name="chevron-right" size={18} color={colors.subtle} />
+          {quantity && <Text style={styles.quantity}>{quantity}</Text>}
         </View>
         {meta.length > 0 && (
           <Text style={[styles.meta, item.is_completed && styles.metaDone]} numberOfLines={1}>
@@ -60,21 +61,22 @@ export function GroceryItemRow({ item, onToggle, onOpen, testID }: Props) {
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     backgroundColor: colors.surface,
     borderRadius: radii.lg,
-    borderWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: colors.hairline,
     paddingHorizontal: spacing.sm,
-    marginBottom: spacing.xs,
+    gap: spacing.xs,
   },
-  rowDone: { backgroundColor: colors.surfaceInk, borderColor: colors.hairlineWarm },
+  rowDone: { backgroundColor: colors.primaryTint, borderColor: colors.hairlineWarm },
   checkboxPressable: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   box: { width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: colors.primary, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
-  boxDone: { backgroundColor: colors.lime, borderColor: colors.primary },
+  boxDone: { backgroundColor: colors.primary, borderColor: colors.primary },
   body: { flex: 1, minHeight: 48, justifyContent: 'center', paddingVertical: spacing.sm, paddingRight: spacing.xs },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   name: { ...type.bodyStrong, flex: 1, fontSize: 16, color: colors.ink },
+  quantity: { ...type.caption, backgroundColor: colors.lavenderTint, borderRadius: radii.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
   nameDone: { color: colors.muted, textDecorationLine: 'line-through' },
   meta: { ...type.caption, color: colors.muted, marginTop: 3 },
   metaDone: { color: colors.subtle },

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Alert, Image, StyleSheet, Text, View } from 'react-native';
 import { AppScreen, PrimaryButton, TextField } from '../../src/components/ui';
 import { isSupabaseConfigured, supabase } from '../../src/lib/supabase';
+import { ShopArt } from '../../src/components/ui/ShopVisuals';
 import { colors, radii, spacing, type } from '../../src/theme';
 
 export default function SignInScreen() {
@@ -32,6 +33,7 @@ export default function SignInScreen() {
     <AppScreen scroll keyboard padded={false}>
       <View style={styles.container}>
         <View style={styles.brandBlock}>
+          <ShopArt name="mascot" size={92} style={{ position: 'absolute', right: 12, top: 5 }} />
           <Image
             source={require('../../Assets/Logo.png')}
             style={styles.logo}

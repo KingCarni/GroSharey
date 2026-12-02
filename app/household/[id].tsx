@@ -13,7 +13,6 @@ import {
   View,
 } from 'react-native';
 import {
-  AppHeader,
   AppScreen,
   EmptyState,
   LoadingState,
@@ -24,6 +23,7 @@ import {
   TextField,
 } from '../../src/components/ui';
 import { supabase } from '../../src/lib/supabase';
+import { IllustratedHeader, ShopDock } from '../../src/components/ui/ShopVisuals';
 import { colors, radii, spacing, type } from '../../src/theme';
 import type { GroceryList } from '../../src/types/database';
 
@@ -178,13 +178,8 @@ export default function HouseholdScreen() {
   const extraSeatLabel = billing?.extra_seats === 1 ? 'extra seat' : 'extra seats';
 
   return (
-    <AppScreen scroll padded={false} contentContainerStyle={styles.scroll}>
-      <AppHeader
-        title="Manage household"
-        eyebrow="SETTINGS"
-        subtitle="Members, billing, invites and shared lists for this household."
-        onBack={() => router.back()}
-      />
+    <AppScreen scroll padded={false} contentContainerStyle={styles.scroll} footer={<ShopDock id={id} active="Household" />}>
+      <IllustratedHeader title="Household" subtitle="Members, invites and shared lists" art="household" onBack={() => router.back()} />
 
       <View style={styles.tiles}>
         <FeatureTile icon="message-circle" label="Chat" href={{ pathname: '/household/[id]/chat', params: { id } }} />
@@ -347,10 +342,10 @@ const styles = StyleSheet.create({
   subsection: { ...type.eyebrow, color: colors.muted, marginBottom: spacing.sm },
   codeCard: { marginTop: spacing.lg, backgroundColor: colors.bgWarm, borderRadius: radii.xl, padding: spacing.lg, alignItems: 'center', borderWidth: 1, borderColor: colors.hairlineWarm },
   codeLabel: { ...type.eyebrow, color: colors.accentInk },
-  codeValue: { fontFamily: 'Fraunces_600SemiBold', fontSize: 28, letterSpacing: 4, color: colors.ink, marginTop: spacing.sm, marginBottom: spacing.md },
+  codeValue: { fontFamily: 'Manrope_700Bold', fontSize: 28, letterSpacing: 4, color: colors.ink, marginTop: spacing.sm, marginBottom: spacing.md },
   codeActions: { flexDirection: 'row' },
   inviteRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.md, borderTopWidth: 1, borderTopColor: colors.hairline },
-  inviteCode: { ...type.bodyStrong, fontFamily: 'Fraunces_600SemiBold', letterSpacing: 2, fontSize: 17, color: colors.ink },
+  inviteCode: { ...type.bodyStrong, fontFamily: 'Manrope_700Bold', letterSpacing: 2, fontSize: 17, color: colors.ink },
   iconAction: { width: 36, height: 36, borderRadius: radii.pill, backgroundColor: colors.primaryTint, alignItems: 'center', justifyContent: 'center' },
   section: { marginTop: spacing.sm },
   listCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, backgroundColor: colors.surface, borderRadius: radii.xl, borderWidth: 1, borderColor: colors.hairline, paddingVertical: spacing.md, paddingHorizontal: spacing.lg, marginBottom: spacing.sm },

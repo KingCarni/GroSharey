@@ -1,9 +1,9 @@
 import { Feather } from '@expo/vector-icons';
-import { Link, useFocusEffect } from 'expo-router';
+import { Link, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
-  FlatList,
+  Modal,
   Image,
   Pressable,
   StyleSheet,
@@ -13,13 +13,13 @@ import {
 import {
   AppScreen,
   EmptyState,
-  HouseholdCard,
   LoadingState,
   PrimaryButton,
   SecondaryButton,
   SectionHeader,
   TextField,
 } from '../src/components/ui';
+import { listVisual, ProgressTrack, ShopArt, ShopDock, ShopIcon, ShortcutTile } from '../src/components/ui/ShopVisuals';
 import { useAuth } from '../src/lib/auth';
 import { supabase } from '../src/lib/supabase';
 import { colors, radii, spacing, type } from '../src/theme';
@@ -31,21 +31,14 @@ type ListPreview = GroceryList & {
   trips: { count: number }[];
 };
 
-const shortcuts = [
-  { route: '/household/[id]/chat', title: 'Chat', icon: 'message-circle', color: colors.lime },
-  { route: '/household/[id]/receipts', title: 'Receipts', icon: 'file-text', color: colors.sunshine },
-  { route: '/household/[id]/analytics', title: 'Analytics', icon: 'bar-chart-2', color: colors.tangerine },
-] as const;
-
-function listAppearance(name: string) {
-  if (/hardware|tools?|\bdiy\b/i.test(name)) return { icon: 'tool', color: colors.tangerine } as const;
-  if (/beer|wine|alcohol|liquor/i.test(name)) return { icon: 'coffee', color: colors.sunshine } as const;
-  if (/grocery|groceries|produce|food|market/i.test(name)) return { icon: 'shopping-bag', color: colors.lime } as const;
-  return { icon: 'clipboard', color: colors.primaryTint } as const;
-}
-
 export default function HomeScreen() {
   const { user } = useAuth();
+  const router = useRouter();
+  const { section, household } = useLocalSearchParams<{ section?: string; household?: string }>();
+  const listsOnly = section === 'lists';
+  const [showHouseholds, setShowHouseholds] = useState(false);
+  const [members, setMembers] = useState<{ id: string; initials: string }[]>([]);
+
   const [householdsError, setHouseholdsError] = useState<string | null>(null);
   const [households, setHouseholds] = useState<Household[]>([]);
   const [listResult, setListResult] = useState<{ householdId: string; lists: ListPreview[]; error?: string } | null>(null);
@@ -134,6 +127,25 @@ export default function HomeScreen() {
     };
   }, [loadLists, selectedHousehold]));
 
+  useEffect(() => {
+    if (household && households.some(({ id }) => id === household)) setSelectedHousehold(household);
+  }, [household, households]);
+
+  useEffect(() => {
+    if (!selectedHousehold) return;
+    let active = true;
+    setMembers([]);
+    void supabase.from('household_memberships').select('id, profiles(display_name)')
+      .eq('household_id', selectedHousehold).eq('status', 'active').then(({ data }) => {
+        if (!active || !data) return;
+        const rows = data as unknown as { id: string; profiles: { display_name: string | null } | null }[];
+        setMembers(rows.map(({ id, profiles }) => ({
+          id, initials: profiles?.display_name?.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?',
+        })));
+      });
+    return () => { active = false; };
+  }, [selectedHousehold]);
+
   async function createHousehold() {
     if (!householdName.trim()) return;
     setCreating(true);
@@ -144,7 +156,10 @@ export default function HomeScreen() {
     if (error) return Alert.alert('Could not create household', error.message);
     setHouseholdName('');
     await loadHouseholds();
-    if (typeof data === 'string') setSelectedHousehold(data);
+    if (typeof data === 'string') {
+      setSelectedHousehold(data);
+      router.setParams({ household: data });
+    }
   }
 
   async function joinHousehold() {
@@ -159,6 +174,7 @@ export default function HomeScreen() {
     await loadHouseholds();
     if (typeof data === 'string') {
       setSelectedHousehold(data);
+      router.setParams({ household: data });
       // The joining member can safely request a seat reconciliation; the Edge Function
       // derives quantity from active memberships and never trusts a client-supplied count.
       void supabase.functions.invoke('sync-stripe-seats', { body: { household_id: data } });
@@ -195,66 +211,63 @@ export default function HomeScreen() {
   }
 
   return (
-    <AppScreen scroll keyboard padded={false} contentContainerStyle={styles.scroll}>
+    <AppScreen scroll keyboard padded={false} contentContainerStyle={styles.scroll}
+      footer={<ShopDock id={selectedHousehold} active={listsOnly ? 'Lists' : 'Home'} />}>
       <View style={styles.headerRow}>
-        <View style={styles.brand}>
-          <Image
-            source={require('../Assets/Favicon.png')}
-            style={styles.logo}
-            resizeMode="contain"
-          />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.eyebrow}>GROSHAREY</Text>
-            <Text style={styles.title}>Let’s get shopping</Text>
-          </View>
-        </View>
-        <Pressable
-          hitSlop={10}
-          onPress={() => supabase.auth.signOut()}
-          style={({ pressed }) => [styles.iconButton, pressed && styles.iconPressed]}
-          accessibilityRole="button"
-          accessibilityLabel="Sign out"
-          testID="sign-out-button"
-        >
-          <Feather name="log-out" size={18} color={colors.onPrimary} />
-        </Pressable>
+        <Image source={require('../Assets/Favicon.png')} style={styles.logo} resizeMode="contain" />
+        <Text style={styles.brand}>GroSharey</Text>
+        <ShopIcon icon="users" label="Household and account" onPress={() => setShowHouseholds(true)} />
       </View>
 
-      {households.length > 0 && (
-        <FlatList
-          horizontal
-          data={households}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.householdList}
-          showsHorizontalScrollIndicator={false}
-          renderItem={({ item }) => {
-            const active = selectedHousehold === item.id;
-            return (
-              <View style={{ marginRight: spacing.md }}>
-                <HouseholdCard
-                  name={item.name}
-                  meta={active && currentLists && !currentLists.error ? `${lists.length} shared ${lists.length === 1 ? 'list' : 'lists'}` : undefined}
-                  active={active}
-                  onPress={() => { setSelectedHousehold(item.id); setListDraft(null); }}
-                  testID={`household-card-${item.id}`}
-                />
-              </View>
-            );
-          }}
-        />
+      {!listsOnly && <View style={styles.welcome}>
+        <Text accessibilityRole="header" style={styles.title}>Let’s get{'\n'}shopping!</Text>
+        <View style={styles.mascotBackdrop}><ShopArt name="mascot" size={138} /></View>
+      </View>}
+
+      {selectedHousehold && (
+        <Pressable accessibilityRole="button" accessibilityLabel="Switch or manage household" onPress={() => setShowHouseholds(true)} style={styles.banner}>
+          <Feather name="home" size={24} color={colors.onPrimary} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.bannerTitle} numberOfLines={1}>{selectedName}</Text>
+            <Text style={styles.bannerMeta}>{[members.length ? `${members.length} ${members.length === 1 ? 'member' : 'members'}` : '',
+              currentLists && !currentLists.error ? `${lists.length} shared ${lists.length === 1 ? 'list' : 'lists'}` : ''].filter(Boolean).join(' · ')}</Text>
+          </View>
+          <View style={styles.avatars}>
+            {members.slice(0, 2).map(({ id, initials }, index) => <View key={id} style={[styles.avatar, index === 1 && styles.avatarLavender]}><Text style={type.caption}>{initials}</Text></View>)}
+            {members.length > 2 && <View style={styles.avatar}><Text style={type.caption}>+{members.length - 2}</Text></View>}
+          </View>
+          <Feather name="chevron-right" size={20} color={colors.onPrimary} />
+        </Pressable>
       )}
+
+      <Modal visible={showHouseholds} transparent animationType="fade" onRequestClose={() => setShowHouseholds(false)}>
+        <Pressable style={styles.scrim} onPress={() => setShowHouseholds(false)} accessibilityLabel="Close household menu">
+          <Pressable style={styles.menu} onPress={() => undefined}>
+            <SectionHeader title="Your households" />
+            {households.map((item) => <SecondaryButton key={item.id} label={item.name}
+              icon={selectedHousehold === item.id ? 'check' : 'home'} onPress={() => {
+                setSelectedHousehold(item.id); router.setParams({ household: item.id }); setListDraft(null); setShowHouseholds(false);
+              }} />)}
+            {selectedHousehold && <SecondaryButton label="Manage household" icon="settings" onPress={() => {
+              setShowHouseholds(false); router.push({ pathname: '/household/[id]', params: { id: selectedHousehold } });
+            }} />}
+            <SecondaryButton label="Sign out" icon="log-out" onPress={() => { setShowHouseholds(false); void supabase.auth.signOut(); }} />
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       {selectedHousehold ? (
         <>
+          <View style={styles.quickGrid}>
+            <ShortcutTile title="New list" art="cart" tint={colors.primaryTint} onPress={() => setListDraft({ householdId: selectedHousehold, name: '' })} />
+            <ShortcutTile title="Receipts" art="receipt" tint={colors.peachTint} onPress={() => router.push({ pathname: '/household/[id]/receipts', params: { id: selectedHousehold } })} />
+            <ShortcutTile title="Analytics" art="analytics" tint={colors.lavenderTint} onPress={() => router.push({ pathname: '/household/[id]/analytics', params: { id: selectedHousehold } })} />
+            <ShortcutTile title="Chat" art="chat" tint={colors.skyTint} onPress={() => router.push({ pathname: '/household/[id]/chat', params: { id: selectedHousehold } })} />
+          </View>
           <View style={styles.section}>
-            <SectionHeader
-              eyebrow={selectedName.toUpperCase()}
-              title="Shared lists"
-              trailing={
-                <PrimaryButton label="New list" icon="plus" fullWidth={false}
-                  onPress={() => setListDraft({ householdId: selectedHousehold, name: '' })} />
-              }
-            />
+            <SectionHeader title="Your shopping lists" trailing={!listsOnly ? (
+              <Link href={{ pathname: '/', params: { section: 'lists', household: selectedHousehold } }} replace style={styles.seeAll}>See all →</Link>
+            ) : undefined} />
             {listDraft?.householdId === selectedHousehold && (
               <View style={styles.listForm}>
                 <TextField label="List name" placeholder="Weekend shopping" value={listDraft.name}
@@ -279,7 +292,7 @@ export default function HomeScreen() {
               />
             ) : (
               lists.map((item) => {
-                const { icon, color } = listAppearance(item.name);
+                const { art, tint } = listVisual(item.name);
                 const total = item.items[0]?.count ?? 0;
                 const completed = item.completed[0]?.count ?? 0;
                 const shopping = (item.trips[0]?.count ?? 0) > 0;
@@ -287,20 +300,17 @@ export default function HomeScreen() {
                   <Link key={item.id} href={{ pathname: '/list/[id]', params: { id: item.id, title: item.name } }} asChild>
                     <Pressable
                       accessibilityRole="button"
-                      style={({ pressed }) => [styles.listCard, { backgroundColor: color }, pressed && styles.listCardPressed]}
+                      style={({ pressed }) => [styles.listCard, { backgroundColor: tint }, pressed && styles.listCardPressed]}
                       testID={`list-card-${item.id}`}
                     >
-                      <View style={styles.listIcon}><Feather name={icon} size={22} color={colors.ink} /></View>
+                      <ShopArt name={art} size={69} />
                       <View style={{ flex: 1 }}>
                         <Text style={styles.listTitle} numberOfLines={2}>{item.name}</Text>
-                        <Text style={styles.listSub}>{completed} of {total} picked up{shopping ? ' · Shopping now' : ''}</Text>
-                        {total > 0 && (
-                          <View style={styles.track}>
-                            <View style={[styles.fill, { width: `${Math.min(100, completed / total * 100)}%` }]} />
-                          </View>
-                        )}
+                        <Text style={styles.listSub}>{completed} of {total} picked up</Text>
+                        {shopping && <Text style={styles.shoppingBadge}>Shopping</Text>}
+                        <ProgressTrack completed={completed} total={total} />
                       </View>
-                      <Feather name="arrow-up-right" size={20} color={colors.ink} />
+                      <Feather name="chevron-right" size={20} color={colors.ink} />
                     </Pressable>
                   </Link>
                 );
@@ -308,21 +318,6 @@ export default function HomeScreen() {
             )}
           </View>
 
-          <View style={styles.quickSection}>
-            <View style={styles.quickGrid}>
-              {shortcuts.map(({ route, title, icon, color }) => (
-                <Link key={route} href={{ pathname: route, params: { id: selectedHousehold } }} asChild>
-                  <Pressable style={({ pressed }) => [styles.quickCard, { backgroundColor: color }, pressed && styles.listCardPressed]}>
-                    <Feather name={icon} size={22} color={colors.ink} />
-                    <Text style={styles.quickTitle}>{title}</Text>
-                  </Pressable>
-                </Link>
-              ))}
-            </View>
-            <Link href={{ pathname: '/household/[id]', params: { id: selectedHousehold } }} style={styles.householdLink}>
-              Household settings & invitations
-            </Link>
-          </View>
         </>
       ) : householdsError ? (
         <EmptyState icon="alert-circle" title="Could not load households" body={householdsError}
@@ -388,39 +383,28 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   scroll: {
-    paddingHorizontal: spacing.xl,
-    paddingTop: spacing.xl,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
     paddingBottom: spacing.xxl,
   },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: spacing.md,
-    padding: spacing.lg,
-    borderRadius: radii.xxl,
-    backgroundColor: colors.primary,
-    gap: spacing.sm,
-  },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flex: 1 },
-  logo: { width: 40, height: 40, borderRadius: radii.md },
-  eyebrow: { ...type.eyebrow, color: colors.lime, marginBottom: 2 },
-  title: { ...type.h1, color: colors.onPrimary },
-  iconButton: {
-    width: 40,
-    height: 40,
-    borderRadius: radii.pill,
-    backgroundColor: colors.primaryDark,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconPressed: { opacity: 0.7 },
-  householdList: { paddingVertical: spacing.sm, paddingRight: spacing.xl },
-  section: { marginTop: spacing.sm, marginBottom: spacing.xl },
-  quickSection: { marginBottom: spacing.xl },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.sm },
+  logo: { width: 38, height: 38, borderRadius: radii.md },
+  brand: { ...type.h2, flex: 1, color: colors.primary },
+  welcome: { flexDirection: 'row', alignItems: 'center', minHeight: 132 },
+  title: { ...type.display, flex: 1, color: colors.primary },
+  mascotBackdrop: { backgroundColor: colors.primaryTint, borderRadius: radii.pill },
+  banner: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, backgroundColor: colors.primary, borderRadius: radii.xl, padding: spacing.md, marginBottom: spacing.md },
+  bannerTitle: { ...type.h3, color: colors.onPrimary },
+  bannerMeta: { ...type.caption, color: colors.onPrimary },
+  avatars: { flexDirection: 'row', paddingLeft: 6 },
+  avatar: { width: 27, height: 27, marginLeft: -6, borderRadius: radii.pill, borderWidth: 1, borderColor: 'white', backgroundColor: colors.primaryTint, alignItems: 'center', justifyContent: 'center' },
+  avatarLavender: { backgroundColor: colors.lavenderTint },
+  scrim: { flex: 1, justifyContent: 'center', padding: spacing.xl, backgroundColor: '#102A2070' },
+  menu: { backgroundColor: colors.bg, borderRadius: radii.xxl, padding: spacing.lg },
+  section: { marginTop: spacing.md, marginBottom: spacing.lg },
+  seeAll: { ...type.button, color: colors.primary },
   listForm: { backgroundColor: colors.bgWarm, padding: spacing.md, borderRadius: radii.lg, marginBottom: spacing.md },
   formActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm },
-  householdLink: { ...type.button, color: colors.primary, marginTop: spacing.lg, paddingVertical: spacing.sm },
   actionCard: {
     backgroundColor: colors.surface,
     borderRadius: radii.xxl,
@@ -446,24 +430,13 @@ const styles = StyleSheet.create({
     borderRadius: radii.xl,
     borderWidth: 1,
     borderColor: colors.hairline,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
     marginBottom: spacing.sm,
   },
   listCardPressed: { opacity: 0.85 },
-  listIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: radii.pill,
-    backgroundColor: 'rgba(255,255,255,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  listTitle: { ...type.h3, color: colors.ink, fontSize: 16 },
-  listSub: { ...type.caption, color: colors.ink, marginTop: 2 },
-  track: { height: 5, borderRadius: radii.pill, overflow: 'hidden', marginTop: spacing.sm, backgroundColor: 'rgba(23,45,36,0.18)' },
-  fill: { height: '100%', backgroundColor: colors.primary },
-  quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  quickCard: { flexGrow: 1, flexBasis: '28%', minWidth: 94, minHeight: 82, padding: spacing.md, borderRadius: radii.lg, justifyContent: 'space-between', gap: spacing.xs },
-  quickTitle: { ...type.bodyStrong, color: colors.ink },
+  listTitle: { ...type.h3, fontSize: 17 },
+  listSub: { ...type.caption, color: colors.ink },
+  shoppingBadge: { ...type.caption, color: colors.primary, alignSelf: 'flex-start', backgroundColor: colors.lime, borderRadius: radii.pill, paddingHorizontal: spacing.sm },
+  quickGrid: { flexDirection: 'row', gap: spacing.xs },
 });

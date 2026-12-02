@@ -1,5 +1,6 @@
 import { Feather } from '@expo/vector-icons';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ShopArt } from './ShopVisuals';
 import { colors, radii, spacing, type } from '../../theme';
 
 type Props = {
@@ -7,6 +8,7 @@ type Props = {
   totalAmount: number | null;
   currency: string;
   purchasedAt: string;
+  itemCount?: number;
   parseStatus: string;
   needsReview?: boolean;
   thumbUri?: string | null;
@@ -23,6 +25,7 @@ export function ReceiptCard({
   totalAmount,
   currency,
   purchasedAt,
+  itemCount,
   parseStatus,
   needsReview,
   thumbUri,
@@ -37,6 +40,9 @@ export function ReceiptCard({
     day: 'numeric',
     year: 'numeric',
   });
+  const initial = storeName?.trim().charAt(0).toUpperCase() ?? '';
+  const tints = [colors.skyTint, colors.peachTint, colors.lavenderTint, colors.primaryTint];
+  const tint = tints[(initial.charCodeAt(0) || 0) % tints.length];
   const totalLabel = totalAmount == null ? 'Pending' : formatMoney(totalAmount, currency);
 
   return (
@@ -44,18 +50,18 @@ export function ReceiptCard({
       accessibilityRole="button"
       testID={testID}
       onPress={onPress}
-      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.card, { borderLeftColor: tint }, pressed && styles.pressed]}
     >
-      <View style={styles.thumb}>
+      <View style={[styles.thumb, { backgroundColor: tint }]}>
         {thumbUri ? (
           <Image source={{ uri: thumbUri }} style={styles.thumbImage} />
         ) : (
-          <Feather name="file-text" size={22} color={colors.primary} />
+          initial ? <Text style={styles.initial}>{initial}</Text> : <ShopArt name="receipt" size={35} />
         )}
       </View>
       <View style={styles.body}>
         <Text style={styles.store} numberOfLines={1}>{storeName ?? 'Unknown store'}</Text>
-        <Text style={styles.date} numberOfLines={1}>{dateLabel}</Text>
+        <Text style={styles.date} numberOfLines={1}>{dateLabel}{itemCount ? ` · ${itemCount} ${itemCount === 1 ? 'item' : 'items'}` : ''}</Text>
         <View style={[styles.pill, { backgroundColor: status.bg }]}>
           <Text style={[styles.pillText, { color: status.fg }]}>{status.label}</Text>
         </View>
@@ -98,6 +104,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: radii.xl,
     borderWidth: 1,
+    borderLeftWidth: 5,
     borderColor: colors.hairline,
     paddingVertical: spacing.md,
     paddingHorizontal: spacing.md,
@@ -114,6 +121,7 @@ const styles = StyleSheet.create({
     marginRight: spacing.md,
     overflow: 'hidden',
   },
+  initial: { ...type.h2, color: colors.primary },
   thumbImage: { width: '100%', height: '100%' },
   body: { flex: 1 },
   store: { ...type.bodyStrong, color: colors.ink, fontSize: 16 },

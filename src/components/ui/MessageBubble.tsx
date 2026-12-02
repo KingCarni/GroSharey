@@ -16,8 +16,8 @@ type Props = {
 export function MessageBubble({ body, senderLabel, timestamp, mine, showSender = true }: Props) {
   return (
     <View style={[styles.wrap, mine ? styles.mineWrap : styles.theirsWrap]}>
-      {!mine && showSender && !!senderLabel && (
-        <View style={styles.senderRow}>
+      {showSender && !!senderLabel && (
+        <View style={[styles.senderRow, mine && { flexDirection: 'row-reverse' }]}>
           <View style={styles.avatar}><Text style={styles.initial}>{Array.from(senderLabel.trim())[0]?.toUpperCase() || '?'}</Text></View>
           <Text style={styles.sender} numberOfLines={1}>{senderLabel}</Text>
         </View>
@@ -50,7 +50,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
   },
   mineBubble: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.primaryTint,
     borderBottomRightRadius: 6,
   },
   theirsBubble: {
@@ -64,7 +64,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: colors.ink,
   },
-  mineText: { color: colors.onPrimary },
+  mineText: { color: colors.ink },
   time: {
     ...type.caption,
     fontSize: 11,

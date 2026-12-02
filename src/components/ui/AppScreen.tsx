@@ -13,6 +13,7 @@ import { colors, spacing } from '../../theme';
 
 type Props = {
   children: ReactNode;
+  footer?: ReactNode;
   scroll?: boolean;
   keyboard?: boolean;
   padded?: boolean;
@@ -30,6 +31,7 @@ type Props = {
  */
 export function AppScreen({
   children,
+  footer,
   scroll = false,
   keyboard = false,
   padded = true,
@@ -74,6 +76,7 @@ export function AppScreen({
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor }]} edges={edges}>
       {withKeyboard}
+      {footer}
     </SafeAreaView>
   );
 }
