@@ -8,6 +8,7 @@ type Props = {
   currency: string;
   purchasedAt: string;
   parseStatus: string;
+  needsReview?: boolean;
   thumbUri?: string | null;
   onPress?: () => void;
   testID?: string;
@@ -23,11 +24,14 @@ export function ReceiptCard({
   currency,
   purchasedAt,
   parseStatus,
+  needsReview,
   thumbUri,
   onPress,
   testID,
 }: Props) {
-  const status = statusStyle(parseStatus);
+  const status = needsReview && (parseStatus === 'complete' || parseStatus === 'parsed')
+    ? { bg: colors.sunshine, fg: colors.ink, label: 'Review prices' }
+    : statusStyle(parseStatus);
   const dateLabel = new Date(purchasedAt).toLocaleDateString(undefined, {
     month: 'short',
     day: 'numeric',
@@ -37,6 +41,7 @@ export function ReceiptCard({
 
   return (
     <Pressable
+      accessibilityRole="button"
       testID={testID}
       onPress={onPress}
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
@@ -101,9 +106,9 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.85 },
   thumb: {
     width: 52,
-    height: 52,
+    height: 65,
     borderRadius: radii.md,
-    backgroundColor: colors.primaryTint,
+    backgroundColor: colors.sunshine,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: spacing.md,

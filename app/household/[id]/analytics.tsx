@@ -19,6 +19,7 @@ type Receipt = {
   id: string;
   store_name: string | null;
   total_amount: number | null;
+  currency: string;
   purchased_at: string;
 };
 
@@ -48,18 +49,17 @@ const modes: AnalyticsMode[] = ['Overview', 'Items', 'Stores', 'Brands', 'Catego
 function priceForComparison(item: ReceiptItem) {
   const explicitUnitPrice = Number(item.unit_price ?? 0);
   if (explicitUnitPrice > 0) return explicitUnitPrice;
-  const lineTotal = Number(item.line_total ?? 0);
   const quantity = Number(item.quantity ?? 0);
-  if (lineTotal > 0 && quantity > 1) return lineTotal / quantity;
-  return lineTotal;
+  return quantity > 0 ? Number(item.line_total ?? 0) / quantity : 0;
 }
 
 export default function AnalyticsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const [receipts, setReceipts] = useState<Receipt[]>([]);
-  const [items, setItems] = useState<ReceiptItem[]>([]);
+  const [allReceipts, setReceipts] = useState<Receipt[]>([]);
+  const [allItems, setItems] = useState<ReceiptItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedCurrency, setSelectedCurrency] = useState<string | null>(null);
   const [mode, setMode] = useState<AnalyticsMode>('Overview');
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -81,10 +81,9 @@ export default function AnalyticsScreen() {
     const [receiptResult, itemResult] = await Promise.all([
       supabase
         .from('receipts')
-        .select('id, store_name, total_amount, purchased_at')
+        .select('id, store_name, total_amount, purchased_at, currency')
         .eq('household_id', id)
         .is('deleted_at', null)
-        .not('total_amount', 'is', null)
         .order('purchased_at', { ascending: false }),
       supabase
         .from('receipt_items')
@@ -97,8 +96,17 @@ export default function AnalyticsScreen() {
     setItems((itemResult.data ?? []) as ReceiptItem[]);
   }
 
+  const currencies = useMemo(() => [...new Set(allReceipts.map((receipt) => receipt.currency))].sort(), [allReceipts]);
+  const currency = selectedCurrency ?? (currencies.includes('CAD') ? 'CAD' : currencies[0] ?? 'CAD');
+  const currencyReceipts = useMemo(() => allReceipts.filter((receipt) => receipt.currency === currency), [allReceipts, currency]);
+  const receipts = useMemo(() => currencyReceipts.filter((receipt) => receipt.total_amount != null), [currencyReceipts]);
+  const items = useMemo(() => {
+    const ids = new Set(currencyReceipts.map((receipt) => receipt.id));
+    return allItems.filter((item) => ids.has(item.receipt_id));
+  }, [currencyReceipts, allItems]);
+
   const joinedItems = useMemo<JoinedItem[]>(() => {
-    const receiptMap = new Map(receipts.map((receipt) => [receipt.id, receipt]));
+    const receiptMap = new Map(currencyReceipts.map((receipt) => [receipt.id, receipt]));
     return items.map((item) => {
       const receipt = receiptMap.get(item.receipt_id);
       return {
@@ -106,11 +114,11 @@ export default function AnalyticsScreen() {
         store: receipt?.store_name?.trim() || 'Unknown store',
         purchasedAt: receipt?.purchased_at ?? null,
         displayName: item.normalized_name?.trim() || item.raw_name?.trim() || 'Unknown item',
-        spendPrice: Number(item.line_total ?? item.unit_price ?? 0),
+        spendPrice: Number(item.line_total ?? (item.unit_price != null && item.quantity != null ? item.unit_price * item.quantity : 0)),
         comparisonPrice: priceForComparison(item),
       };
     });
-  }, [items, receipts]);
+  }, [items, currencyReceipts]);
 
   const metrics = useMemo(() => {
     const totals = receipts.map((receipt) => Number(receipt.total_amount ?? 0));
@@ -175,7 +183,7 @@ export default function AnalyticsScreen() {
     const map = new Map<string, Map<string, number[]>>();
     for (const item of joinedItems) {
       if (item.comparisonPrice <= 0) continue;
-      const key = item.displayName.toLowerCase();
+      const key = comparisonLabel(item).toLowerCase();
       const stores = map.get(key) ?? new Map<string, number[]>();
       const values = stores.get(item.store) ?? [];
       values.push(item.comparisonPrice);
@@ -203,6 +211,18 @@ export default function AnalyticsScreen() {
         onBack={() => selectedStore ? setSelectedStore(null) : router.back()}
       />
 
+      {currencies.length > 1 && (
+        <View style={styles.currencyRow} accessibilityLabel="Receipt currency">
+          {currencies.map((option) => (
+            <Pressable key={option} accessibilityRole="button" accessibilityState={{ selected: currency === option }}
+              onPress={() => { setSelectedCurrency(option); setSelectedStore(null); }}
+              style={[styles.currencyButton, currency === option && styles.currencySelected]}>
+              <Text style={type.bodyStrong}>{option}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      <Text style={styles.currencyNote}>Amounts in {currency}</Text>
       <View style={styles.controls}>
         <Pressable style={styles.dropdown} onPress={() => setMenuOpen((value) => !value)}>
           <View style={styles.dropdownIcon}><Feather name="sliders" size={16} color={colors.primary} /></View>
@@ -247,7 +267,7 @@ export default function AnalyticsScreen() {
 }
 
 function Overview({ metrics, receipts, onOpenStore }: {
-  metrics: ReturnType<typeof useAnalyticsMetrics>;
+  metrics: AnalyticsMetrics;
   receipts: Receipt[];
   onOpenStore: (store: string) => void;
 }) {
@@ -264,8 +284,11 @@ function Overview({ metrics, receipts, onOpenStore }: {
         <StatCard tone="dark" label="AVG. ITEM LINE" value={`$${metrics.averageLinePrice.toFixed(2)}`} hint={`${metrics.pricedItems} priced lines`} />
       </View>
 
+      <SpendingTrend receipts={receipts} />
+
       <Panel>
         <SectionHeader eyebrow="PRODUCTS" title="Top grocery spend" />
+        {metrics.products.length === 0 && <Text style={styles.muted}>Parsed receipt items will appear here.</Text>}
         {metrics.products.slice(0, 8).map(([name, info], index) => (
           <View key={name} style={[styles.row, index > 0 && styles.rowBordered]}>
             <View style={{ flex: 1 }}><Text style={styles.rowTitle}>{name}</Text><Text style={styles.rowMeta}>{info.count.toFixed(info.count % 1 ? 1 : 0)} purchased</Text></View>
@@ -276,6 +299,7 @@ function Overview({ metrics, receipts, onOpenStore }: {
 
       <Panel>
         <SectionHeader eyebrow="STORES" title="Spend by store" />
+        {metrics.stores.length === 0 && <Text style={styles.muted}>Add a receipt total to see spending by store.</Text>}
         {metrics.stores.map(([store, info], index) => {
           const share = metrics.maxStoreTotal ? info.spend / metrics.maxStoreTotal : 0;
           return (
@@ -286,7 +310,7 @@ function Overview({ metrics, receipts, onOpenStore }: {
                 <Text style={styles.storeAmount}>${info.spend.toFixed(2)}</Text>
                 <Feather name="chevron-right" size={18} color={colors.subtle} />
               </View>
-              <View style={styles.barTrack}><View style={[styles.barFill, { width: `${Math.max(6, share * 100)}%` }]} /></View>
+              <View style={styles.barTrack}><View style={[styles.barFill, { width: `${Math.max(0, share * 100)}%` }]} /></View>
             </Pressable>
           );
         })}
@@ -307,13 +331,44 @@ function Overview({ metrics, receipts, onOpenStore }: {
   );
 }
 
-function useAnalyticsMetrics() {
-  return {
-    totalSpend: 0, average: 0, stores: [] as [string, { spend: number; trips: number }][], maxStoreTotal: 0,
-    recent: [] as Receipt[], products: [] as [string, { spend: number; count: number }][], brands: [] as [string, number][],
-    categories: [] as [string, number][], parsedLines: 0, pricedItems: 0, averageLinePrice: 0,
-  };
+function SpendingTrend({ receipts }: { receipts: Receipt[] }) {
+  const monthly = new Map<string, number>();
+  for (const receipt of receipts) {
+    const month = receipt.purchased_at.slice(0, 7);
+    if (!monthly.has(month) && monthly.size >= 6) break;
+    monthly.set(month, (monthly.get(month) ?? 0) + Number(receipt.total_amount));
+  }
+  if (monthly.size === 0) return null;
+  const maximum = Math.max(0, ...monthly.values());
+  return (
+    <Panel tone="warm">
+      <SectionHeader title="Monthly spending" />
+      {[...monthly].reverse().map(([month, amount]) => (
+        <View key={month} style={styles.trendRow}>
+          <View style={styles.row}>
+            <Text style={styles.rowTitle}>{new Date(`${month}-01T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' })}</Text>
+            <Text style={styles.rowAmount}>${amount.toFixed(2)}</Text>
+          </View>
+          <View style={styles.barTrack}>
+            <View style={[styles.barFill, { backgroundColor: colors.primary, width: `${maximum ? Math.max(0, amount / maximum * 100) : 0}%` }]} />
+          </View>
+        </View>
+      ))}
+    </Panel>
+  );
 }
+
+type AnalyticsMetrics = {
+  totalSpend: number;
+  average: number;
+  stores: [string, { spend: number; trips: number }][];
+  maxStoreTotal: number;
+  recent: Receipt[];
+  products: [string, { spend: number; count: number }][];
+  parsedLines: number;
+  pricedItems: number;
+  averageLinePrice: number;
+};
 
 function StoreResults({ stores, search, onOpenStore }: { stores: [string, { spend: number; trips: number }][]; search: string; onOpenStore: (store: string) => void }) {
   const rows = stores.filter(([store]) => !search || store.toLowerCase().includes(search));
@@ -344,11 +399,28 @@ function SimpleSpendResults({ title, rows, search, empty }: { title: string; row
 function ItemResults({ items, comparison }: { items: JoinedItem[]; comparison: Map<string, Map<string, number[]>> }) {
   const grouped = groupItems(items);
   return (
-    <Panel><SectionHeader eyebrow="ITEMS" title="Item price history" />
+    <Panel>
+      <SectionHeader title="Item price history" />
       {grouped.length === 0 ? <Text style={styles.muted}>No parsed items match that search.</Text> : grouped.map(([name, rows], index) => {
-        const avg = average(rows.map((item) => item.comparisonPrice).filter((value) => value > 0));
         const stores = comparison.get(name.toLowerCase())?.size ?? 0;
-        return <View key={name} style={[styles.row, index > 0 && styles.rowBordered]}><View style={{ flex: 1 }}><Text style={styles.rowTitle}>{name}</Text><Text style={styles.rowMeta}>{rows.length} observations · {stores} {stores === 1 ? 'store' : 'stores'}</Text></View><Text style={styles.rowAmount}>{avg ? `$${avg.toFixed(2)} avg` : '—'}</Text></View>;
+        const recent = [...rows].sort((a, b) => (b.purchasedAt ?? '').localeCompare(a.purchasedAt ?? '')).slice(0, 3);
+        return (
+          <View key={name} style={[styles.compareRow, index > 0 && styles.rowBordered]}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rowTitle}>{name}</Text>
+              <Text style={styles.rowMeta}>{rows.length} observations · {stores} {stores === 1 ? 'store' : 'stores'} with prices</Text>
+              {recent.map((item) => (
+                <View key={item.id} style={styles.historyRow}>
+                  <Text style={[styles.rowMeta, { flex: 1 }]}>{item.store}{item.purchasedAt ? ` · ${new Date(item.purchasedAt).toLocaleDateString()}` : ''}</Text>
+                  <Text style={styles.rowMeta}>
+                    {item.line_total != null ? `$${Number(item.line_total).toFixed(2)} line total`
+                      : item.unit_price != null ? `$${Number(item.unit_price).toFixed(2)} per unit` : 'Price unavailable'}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        );
       })}
     </Panel>
   );
@@ -364,7 +436,8 @@ function StoreDetail({ store, summary, items, comparison }: { store: string; sum
         <StatCard tone="warm" label="AVG. TRIP" value={`$${summary.average.toFixed(2)}`} hint={store} />
       </View>
       <Panel>
-        <SectionHeader eyebrow="PRICE CHECK" title="Items at this store" />
+        <SectionHeader title="Observed prices by item" />
+        <Text style={styles.muted}>Receipt descriptions can group different pack sizes. Check the original receipt before comparing.</Text>
         {grouped.length === 0 ? <Text style={styles.muted}>No items match that search.</Text> : grouped.map(([name, rows], index) => {
           const here = average(rows.map((item) => item.comparisonPrice).filter((value) => value > 0));
           const storeMap = comparison.get(name.toLowerCase());
@@ -374,13 +447,12 @@ function StoreDetail({ store, summary, items, comparison }: { store: string; sum
             .filter(([, value]) => value > 0)
             .sort((a, b) => a[1] - b[1]) : [];
           const best = elsewhere[0];
-          const delta = best && here ? here - best[1] : 0;
           return (
             <View key={name} style={[styles.compareRow, index > 0 && styles.rowBordered]}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.rowTitle}>{name}</Text>
                 <Text style={styles.rowMeta}>{rows.length} observation{rows.length === 1 ? '' : 's'} here</Text>
-                {best ? <Text style={[styles.compareText, delta > 0.01 && styles.compareSavings]}>Best elsewhere: {best[0]} ${best[1].toFixed(2)}{delta > 0.01 ? ` · $${delta.toFixed(2)} less` : ''}</Text> : <Text style={styles.rowMeta}>No other-store comparison yet</Text>}
+                {best ? <Text style={styles.compareText}>{best[0]} recorded ${best[1].toFixed(2)} per unit on average</Text> : <Text style={styles.rowMeta}>No other-store observations</Text>}
               </View>
               <Text style={styles.rowAmount}>{here ? `$${here.toFixed(2)}` : '—'}</Text>
             </View>
@@ -391,12 +463,19 @@ function StoreDetail({ store, summary, items, comparison }: { store: string; sum
   );
 }
 
+function comparisonLabel(item: JoinedItem) {
+  const description = item.raw_name.trim() || item.displayName;
+  const brand = item.brand?.trim();
+  return brand && !description.toLowerCase().includes(brand.toLowerCase()) ? `${description} · ${brand}` : description;
+}
+
 function groupItems(items: JoinedItem[]) {
   const grouped = new Map<string, JoinedItem[]>();
   for (const item of items) {
-    const rows = grouped.get(item.displayName) ?? [];
+    const label = comparisonLabel(item);
+    const rows = grouped.get(label) ?? [];
     rows.push(item);
-    grouped.set(item.displayName, rows);
+    grouped.set(label, rows);
   }
   return [...grouped.entries()].sort((a, b) => a[0].localeCompare(b[0]));
 }
@@ -406,6 +485,12 @@ function average(values: number[]) {
 }
 
 const styles = StyleSheet.create({
+  currencyRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.sm },
+  currencyButton: { paddingHorizontal: spacing.md, minHeight: 44, justifyContent: 'center', borderRadius: radii.pill, backgroundColor: colors.surface },
+  currencySelected: { backgroundColor: colors.lime },
+  currencyNote: { ...type.caption, marginBottom: spacing.sm },
+  trendRow: { marginBottom: spacing.sm },
+  historyRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.xs },
   scroll: { paddingHorizontal: spacing.xl, paddingTop: spacing.md, paddingBottom: spacing.xxl },
   controls: { marginBottom: spacing.lg, zIndex: 10 },
   dropdown: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.hairline, borderRadius: radii.xl, paddingHorizontal: spacing.md, minHeight: 52, marginBottom: spacing.sm },

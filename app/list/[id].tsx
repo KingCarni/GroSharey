@@ -1,7 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, Alert, Animated, Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
 import {
   AppHeader,
   AppScreen,
@@ -10,6 +10,7 @@ import {
   ItemDetailsModal,
   LoadingState,
   PrimaryButton,
+  SecondaryButton,
   TextField,
 } from '../../src/components/ui';
 import { dispatchQueuedPushNotifications } from '../../src/lib/notifications';
@@ -28,8 +29,11 @@ type ItemDraft = {
 };
 
 export default function GroceryListScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, title } = useLocalSearchParams<{ id: string; title?: string }>();
   const router = useRouter();
+  const [listInfo, setListInfo] = useState<{ name: string; household_id: string } | null>(null);
+  const [listDraft, setListDraft] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
   const [items, setItems] = useState<GroceryItem[]>([]);
   const [name, setName] = useState('');
   const [session, setSession] = useState<ShoppingSession | null>(null);
@@ -44,7 +48,12 @@ export default function GroceryListScreen() {
     if (!id) return;
     let cancelled = false;
     async function initial() {
-      await Promise.all([loadItems(), loadSession()]);
+      const [list] = await Promise.all([
+        supabase.from('grocery_lists').select('name, household_id').eq('id', id).is('deleted_at', null).maybeSingle(),
+        loadItems(),
+        loadSession(),
+      ]);
+      if (!cancelled) setListInfo(list.data);
       if (!cancelled) setInitialLoading(false);
     }
     void initial();
@@ -83,6 +92,22 @@ export default function GroceryListScreen() {
       return;
     }
     setSession(data ?? null);
+  }
+
+  async function renameList() {
+    if (!listDraft?.trim() || renaming) return;
+    setRenaming(true);
+    const { data, error } = await supabase
+      .from('grocery_lists')
+      .update({ name: listDraft.trim() })
+      .eq('id', id)
+      .is('deleted_at', null)
+      .select('name, household_id')
+      .single();
+    setRenaming(false);
+    if (error) return Alert.alert('Could not rename list', error.message);
+    setListInfo(data);
+    setListDraft(null);
   }
 
   async function addItem() {
@@ -209,14 +234,60 @@ export default function GroceryListScreen() {
     setSession(null);
     await Promise.all([loadItems(), loadSession()]);
     void dispatchQueuedPushNotifications();
+    if (listInfo?.household_id) {
+      const householdId = listInfo.household_id;
+      Alert.alert('Shopping trip complete', 'Have a receipt to save?', [
+        { text: 'Done', style: 'cancel' },
+        { text: 'Add receipt', onPress: () => router.push({ pathname: '/household/[id]/receipts', params: { id: householdId } }) },
+      ]);
+    }
   }
 
-  const sortedItems = useMemo(
-    () => [...items].sort((a, b) => Number(a.is_completed) - Number(b.is_completed)),
-    [items],
-  );
-  const completedCount = items.filter((item) => item.is_completed).length;
+  const sections = useMemo(() => {
+    const categories = new Map<string, GroceryItem[]>();
+    const completed: GroceryItem[] = [];
+    for (const item of items) {
+      if (item.is_completed) {
+        completed.push(item);
+        continue;
+      }
+      const title = item.category?.trim() || 'To pick up';
+      const group = categories.get(title) ?? [];
+      group.push(item);
+      categories.set(title, group);
+    }
+    const groups = Array.from(categories, ([title, data]) => ({ key: `category:${title}`, title, data }));
+    if (completed.length) groups.push({ key: 'completed', title: 'Picked up', data: completed });
+    return groups;
+  }, [items]);
+  const completedCount = sections.find((section) => section.key === 'completed')?.data.length ?? 0;
+  const remaining = items.length - completedCount;
   const progress = items.length ? completedCount / items.length : 0;
+  const stocked = items.length > 0 && remaining === 0;
+  const animatedProgress = useRef(new Animated.Value(progress)).current;
+  const [reduceMotion, setReduceMotion] = useState(true);
+
+  useEffect(() => {
+    let mounted = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
+      if (mounted) setReduceMotion(enabled);
+    }).catch(() => undefined);
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => {
+      mounted = false;
+      subscription.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      animatedProgress.setValue(progress);
+      return;
+    }
+    const animation = Animated.timing(animatedProgress, { toValue: progress, duration: 200, useNativeDriver: false });
+    animation.start();
+    return () => animation.stop();
+  }, [animatedProgress, progress, reduceMotion]);
 
   if (initialLoading) {
     return <AppScreen><LoadingState label="Loading list" /></AppScreen>;
@@ -226,37 +297,73 @@ export default function GroceryListScreen() {
     <AppScreen keyboard padded={false}>
       <View style={styles.body}>
         <View style={styles.headerBlock}>
-          <AppHeader title="Groceries" eyebrow="SHARED LIST" onBack={() => router.back()} compact />
-          <View style={styles.progressRow}>
-            <View style={styles.progressTrack}>
-              <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
+          <AppHeader title={listInfo?.name ?? title ?? 'Shopping list'} onBack={() => router.back()} compact
+            right={listInfo && listDraft === null ? <SecondaryButton label="Rename" icon="edit-2" fullWidth={false}
+              onPress={() => setListDraft(listInfo.name)} /> : undefined} />
+          {listDraft !== null && (
+            <View style={styles.renameForm}>
+              <TextField label="List name" value={listDraft} onChangeText={setListDraft} onSubmitEditing={renameList} returnKeyType="done" autoFocus />
+              <View style={styles.renameActions}>
+                <SecondaryButton label="Cancel" fullWidth={false} disabled={renaming} onPress={() => setListDraft(null)} />
+                <PrimaryButton label="Save name" fullWidth={false} loading={renaming} disabled={!listDraft.trim()} onPress={renameList} />
+              </View>
             </View>
-            <Text style={styles.progressLabel}>{completedCount}/{items.length}</Text>
-          </View>
+          )}
         </View>
+        <SectionList
+          sections={sections}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={[styles.list, sections.length === 0 && styles.emptyList]}
+          showsVerticalScrollIndicator={false}
+          stickySectionHeadersEnabled={false}
+          keyboardShouldPersistTaps="handled"
+          ListHeaderComponent={<>
+            <View style={[styles.progressCard, session && styles.progressActive]}>
+              <Text style={[styles.progressTitle, session && styles.onForest]}>{session ? 'Shopping in progress' : 'List progress'}</Text>
+              <Text accessibilityLiveRegion="polite" style={[styles.remaining, session && styles.onForest]}>{stocked ? 'You’re all stocked up!' : `${remaining} left to pick up`}</Text>
+              <View style={styles.progressRow}>
+                <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(progress * 100) }} style={[styles.progressTrack, session && styles.activeTrack]}>
+                  <Animated.View style={[
+                    styles.progressFill,
+                    session && styles.activeFill,
+                    { width: animatedProgress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) },
+                  ]} />
+                </View>
+                <Text style={[styles.progressLabel, session && styles.onForest]}>{completedCount}/{items.length}</Text>
+              </View>
+            </View>
 
-        <Pressable
-          onPress={session ? finishShopping : startShopping}
-          disabled={sessionBusy}
-          style={({ pressed }) => [
-            styles.shopButton,
-            session ? styles.shopButtonActive : styles.shopButtonIdle,
-            pressed && styles.shopButtonPressed,
-            sessionBusy && { opacity: 0.6 },
-          ]}
-        >
-          <Feather name={session ? 'check-circle' : 'shopping-bag'} size={18} color={colors.onPrimary} />
-          <View style={styles.shopButtonText}>
-            <Text style={styles.shopTitle}>{session ? 'Finish shopping' : 'I’m going shopping'}</Text>
-            <Text style={styles.shopSub}>{session ? 'Finish this trip and clear picked-up items' : 'Notify your household you’re on the way'}</Text>
-          </View>
-          <Feather name={session ? 'check' : 'arrow-right'} size={18} color={colors.onPrimary} />
-        </Pressable>
+            <Pressable
+              onPress={session ? finishShopping : startShopping}
+              disabled={sessionBusy}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: sessionBusy, busy: sessionBusy }}
+              style={({ pressed }) => [
+                styles.shopButton,
+                session ? styles.shopButtonActive : styles.shopButtonIdle,
+                pressed && styles.shopButtonPressed,
+                sessionBusy && { opacity: 0.6 },
+              ]}
+            >
+              <Feather name={session ? 'check-circle' : 'shopping-bag'} size={18} color={session ? colors.ink : colors.onPrimary} />
+              <View style={styles.shopButtonText}>
+                <Text style={[styles.shopTitle, session && styles.activeShopText]}>{session ? 'Finish shopping' : 'I’m going shopping'}</Text>
+                <Text style={[styles.shopSub, session && styles.activeShopText]}>{session ? 'Finish this trip and clear picked-up items' : 'Notify your household you’re on the way'}</Text>
+              </View>
+              <Feather name={session ? 'check' : 'arrow-right'} size={18} color={session ? colors.ink : colors.onPrimary} />
+            </Pressable>
+          </>}
+          ListEmptyComponent={<EmptyState icon="clipboard" title="What are we picking up?" body="Add your first item below." />}
+          renderSectionHeader={({ section }) => <Text style={styles.groupTitle}>{section.title}</Text>}
+          renderItem={({ item }) => (
+            <GroceryItemRow item={item} onToggle={toggleItem} onOpen={setSelectedItem} />
+          )}
+        />
 
         <View style={styles.addRow}>
           <TextField
             containerStyle={styles.addField}
-            placeholder="Add milk, bread, apples…"
+            placeholder="Add an item"
             leftIcon="plus"
             value={name}
             onChangeText={setName}
@@ -266,16 +373,6 @@ export default function GroceryListScreen() {
           <PrimaryButton label="Add" onPress={addItem} loading={adding} disabled={!name.trim()} fullWidth={false} style={styles.addButton} />
         </View>
 
-        <FlatList
-          data={sortedItems}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={[styles.list, sortedItems.length === 0 && styles.emptyList]}
-          showsVerticalScrollIndicator={false}
-          ListEmptyComponent={<EmptyState icon="clipboard" title="Your list is empty" body="Add the first item above. Everyone in the household will see it in real time." />}
-          renderItem={({ item }) => (
-            <GroceryItemRow item={item} onToggle={toggleItem} onOpen={setSelectedItem} />
-          )}
-        />
       </View>
 
       <ItemDetailsModal
@@ -293,14 +390,25 @@ export default function GroceryListScreen() {
 
 const styles = StyleSheet.create({
   body: { flex: 1, paddingHorizontal: spacing.xl, paddingTop: spacing.md },
-  headerBlock: { marginBottom: spacing.md },
+  headerBlock: { marginBottom: 0 },
+  renameForm: { marginBottom: spacing.md },
+  renameActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'flex-end' },
+  progressCard: { backgroundColor: colors.lime, borderRadius: radii.xl, padding: spacing.lg },
+  progressActive: { backgroundColor: colors.primary },
+  progressTitle: { ...type.eyebrow, color: colors.ink },
+  remaining: { ...type.h2, marginBottom: spacing.xs },
+  onForest: { color: colors.onPrimary },
+  activeTrack: { backgroundColor: colors.primaryDark },
+  activeFill: { backgroundColor: colors.lime },
+  activeShopText: { color: colors.ink },
+  groupTitle: { ...type.eyebrow, color: colors.primary, paddingTop: spacing.md, paddingBottom: spacing.sm },
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  progressTrack: { flex: 1, height: 8, borderRadius: radii.pill, backgroundColor: colors.hairline, overflow: 'hidden' },
+  progressTrack: { flex: 1, height: 8, borderRadius: radii.pill, backgroundColor: 'rgba(23,45,36,0.20)', overflow: 'hidden' },
   progressFill: { height: '100%', backgroundColor: colors.primary },
-  progressLabel: { ...type.caption, color: colors.muted, fontFamily: 'Manrope_600SemiBold' },
+  progressLabel: { ...type.caption, color: colors.ink, fontFamily: 'Manrope_600SemiBold' },
   shopButton: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderRadius: radii.xl, paddingVertical: spacing.md, paddingHorizontal: spacing.lg, marginTop: spacing.md, marginBottom: spacing.lg },
   shopButtonIdle: { backgroundColor: colors.primary },
-  shopButtonActive: { backgroundColor: colors.accent },
+  shopButtonActive: { backgroundColor: colors.sunshine },
   shopButtonPressed: { opacity: 0.9 },
   shopButtonText: { flex: 1 },
   shopTitle: { ...type.h3, color: colors.onPrimary, fontSize: 16 },
@@ -308,6 +416,6 @@ const styles = StyleSheet.create({
   addRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, marginBottom: spacing.sm },
   addField: { flex: 1, marginBottom: 0 },
   addButton: { minHeight: 52, borderRadius: radii.lg, marginTop: 0 },
-  list: { paddingVertical: spacing.md, paddingBottom: spacing.xxxl },
-  emptyList: { flexGrow: 1, justifyContent: 'center' },
+  list: { paddingBottom: spacing.md },
+  emptyList: { flexGrow: 1 },
 });

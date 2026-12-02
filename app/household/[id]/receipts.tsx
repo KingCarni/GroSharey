@@ -428,10 +428,17 @@ export default function ReceiptsScreen() {
     }
   }
 
-  const summary = useMemo(() => {
-    const logged = receipts.filter((receipt) => receipt.total_amount != null);
-    const spend = logged.reduce((sum, receipt) => sum + Number(receipt.total_amount ?? 0), 0);
-    return { spend, average: logged.length ? spend / logged.length : 0, logged: logged.length };
+  const summaries = useMemo(() => {
+    const byCurrency = new Map<string, { spend: number; count: number }>();
+    for (const receipt of receipts) {
+      if (receipt.total_amount == null) continue;
+      const currency = receipt.currency || 'CAD';
+      const summary = byCurrency.get(currency) ?? { spend: 0, count: 0 };
+      summary.spend += Number(receipt.total_amount);
+      summary.count += 1;
+      byCurrency.set(currency, summary);
+    }
+    return Array.from(byCurrency);
   }, [receipts]);
 
   if (initialLoading) return <AppScreen><LoadingState label="Loading receipts" /></AppScreen>;
@@ -446,12 +453,14 @@ export default function ReceiptsScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshReceipts} />}
         ListHeaderComponent={<>
           <AppHeader title="Receipts" eyebrow="TRACK SPEND" subtitle={canParse ? 'Capture, parse, review and correct every shopping trip.' : 'Store receipt photos and totals for free. AI line-item parsing is included with GroSharey Shared.'} onBack={() => router.back()} />
-          <View style={styles.summaryRow}>
-            <SummaryBox label="TOTAL SPEND" value={`$${summary.spend.toFixed(2)}`} />
-            <SummaryBox label="AVG. TRIP" value={`$${summary.average.toFixed(2)}`} />
-            <SummaryBox label="LOGGED" value={String(summary.logged)} />
-          </View>
-          <Panel>
+          {summaries.map(([currency, summary]) => (
+            <View key={currency} style={styles.summaryRow}>
+              <SummaryBox label={`TOTAL · ${currency}`} value={`$${summary.spend.toFixed(2)}`} />
+              <SummaryBox label="AVG. TRIP" value={`$${(summary.spend / summary.count).toFixed(2)}`} />
+              <SummaryBox label="LOGGED" value={String(summary.count)} />
+            </View>
+          ))}
+          <Panel tone="warm">
             <SectionHeader eyebrow="NEW RECEIPT" title={pendingImage ? 'Review your receipt' : 'Capture a receipt'} />
             {pendingImage ? <>
               <Image source={{ uri: pendingImage.uri }} style={styles.pendingImage} resizeMode="contain" />
@@ -481,6 +490,7 @@ export default function ReceiptsScreen() {
           currency={item.currency}
           purchasedAt={item.purchased_at}
           parseStatus={item.parse_status}
+          needsReview={item.parse_confidence != null && item.parse_confidence < 0.7}
           thumbUri={thumbs[item.id] ?? null}
           onPress={() => void openPreview(item)}
           testID={`receipt-card-${item.id}`}
@@ -634,7 +644,7 @@ const styles = StyleSheet.create({
   captureHelp: { ...type.bodySmall, color: colors.muted, lineHeight: 20, marginBottom: spacing.md },
   upgradeHint: { ...type.caption, color: colors.accentInk, textAlign: 'center', marginTop: spacing.sm },
   pendingImage: { width: '100%', aspectRatio: 4 / 5, maxHeight: 420, backgroundColor: colors.surfaceInk, borderRadius: radii.lg, marginBottom: spacing.md },
-  captureActions: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
+  captureActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md },
   formRow: { flexDirection: 'row', gap: spacing.md, marginBottom: spacing.sm },
   totalField: { width: 130 },
   cancelCapture: { alignItems: 'center', paddingVertical: spacing.md },

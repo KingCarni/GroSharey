@@ -21,8 +21,11 @@ type Props = {
 export function EmptyState({ title, body, icon = 'inbox', action, tone = 'default', style }: Props) {
   return (
     <View style={[styles.wrap, tone === 'warm' && styles.wrapWarm, style]}>
-      <View style={[styles.medallion, tone === 'warm' && styles.medallionWarm]}>
-        <Feather name={icon} size={20} color={colors.primary} />
+      <View style={styles.illustration} accessible={false}>
+        <View style={styles.spark}><Feather name="zap" size={13} color={colors.ink} /></View>
+        <View style={[styles.medallion, tone === 'warm' && styles.medallionWarm]}>
+          <Feather name={icon} size={26} color={colors.primary} />
+        </View>
       </View>
       <Text style={styles.title}>{title}</Text>
       {!!body && <Text style={styles.body}>{body}</Text>}
@@ -37,7 +40,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primaryTint,
     borderWidth: 1,
     borderColor: colors.primarySoft,
-    paddingVertical: spacing.xxl,
+    paddingVertical: spacing.lg,
     paddingHorizontal: spacing.xl,
     alignItems: 'center',
   },
@@ -45,14 +48,15 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bgWarm,
     borderColor: colors.hairlineWarm,
   },
+  illustration: { marginBottom: spacing.sm },
+  spark: { position: 'absolute', right: -12, top: -2, zIndex: 1, backgroundColor: colors.sunshine, borderRadius: radii.pill, padding: 5 },
   medallion: {
-    width: 44,
-    height: 44,
+    width: 56,
+    height: 56,
     borderRadius: radii.pill,
     backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing.md,
   },
   medallionWarm: {
     backgroundColor: colors.surface,
