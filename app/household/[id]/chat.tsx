@@ -1,10 +1,11 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
   Pressable,
   StyleSheet,
+  Text,
   View,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -14,11 +15,12 @@ import {
   EmptyState,
   LoadingState,
   MessageBubble,
+  SecondaryButton,
   TextField,
 } from '../../../src/components/ui';
 import { useAuth } from '../../../src/lib/auth';
 import { supabase } from '../../../src/lib/supabase';
-import { colors, radii, spacing } from '../../../src/theme';
+import { colors, radii, spacing, type } from '../../../src/theme';
 
 type Message = {
   id: string;
@@ -28,27 +30,46 @@ type Message = {
   profiles: { display_name: string | null } | null;
 };
 
+type ShoppingActivity = {
+  id: string;
+  body: string;
+  created_at: string;
+};
+
+type TimelineEntry =
+  | { kind: 'message'; row: Message }
+  | { kind: 'activity'; row: ShoppingActivity };
+
 export default function HouseholdChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { user } = useAuth();
   const [messages, setMessages] = useState<Message[]>([]);
+  const [activities, setActivities] = useState<ShoppingActivity[]>([]);
+  const [hasNewEntries, setHasNewEntries] = useState(false);
   const [body, setBody] = useState('');
   const [initialLoading, setInitialLoading] = useState(true);
   const [sending, setSending] = useState(false);
-  const listRef = useRef<FlatList<Message>>(null);
+  const listRef = useRef<FlatList<TimelineEntry>>(null);
+  const atBottom = useRef(true);
+  const latestId = useRef<string | undefined>(undefined);
+  const timeline = useMemo<TimelineEntry[]>(() => [
+    ...messages.map((row) => ({ kind: 'message' as const, row })),
+    ...activities.map((row) => ({ kind: 'activity' as const, row })),
+  ].sort((a, b) => Date.parse(a.row.created_at) - Date.parse(b.row.created_at)), [messages, activities]);
 
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
     async function initial() {
-      await loadMessages();
+      await Promise.all([loadMessages(), loadActivities()]);
       if (!cancelled) setInitialLoading(false);
     }
     void initial();
     const channel = supabase
       .channel(`household-chat:${id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'household_messages', filter: `household_id=eq.${id}` }, loadMessages)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'shopping_sessions', filter: `household_id=eq.${id}` }, loadActivities)
       .subscribe();
     return () => {
       cancelled = true;
@@ -57,14 +78,43 @@ export default function HouseholdChatScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  // Auto scroll to newest message whenever the list changes.
+  const newest = timeline[timeline.length - 1];
+  const newestId = newest?.row.id;
   useEffect(() => {
-    if (messages.length === 0) return;
-    const timer = setTimeout(() => {
-      listRef.current?.scrollToEnd({ animated: true });
-    }, 60);
-    return () => clearTimeout(timer);
-  }, [messages]);
+    const hadEntries = latestId.current !== undefined;
+    if (newestId === latestId.current) return;
+    latestId.current = newestId;
+    if (hadEntries && !atBottom.current && newestId) setHasNewEntries(true);
+  }, [newestId]);
+
+  async function loadActivities() {
+    const { data, error } = await supabase
+      .from('shopping_sessions')
+      .select('id, status, started_at, ended_at, grocery_lists(name), profiles!shopping_sessions_shopper_id_fkey(display_name)')
+      .eq('household_id', id)
+      .order('started_at', { ascending: false })
+      .limit(30);
+    if (error) {
+      console.warn('Could not load shopping activity', error.message);
+      return;
+    }
+    type Trip = {
+      id: string;
+      status: string;
+      started_at: string;
+      ended_at: string | null;
+      grocery_lists: { name: string } | null;
+      profiles: { display_name: string | null } | null;
+    };
+    setActivities(((data ?? []) as unknown as Trip[]).flatMap((trip) => {
+      const shopper = trip.profiles?.display_name?.trim() || 'A household member';
+      const list = trip.grocery_lists?.name;
+      const context = list ? ` for ${list}` : '';
+      const started = { id: `trip-start:${trip.id}`, body: `${shopper} started shopping${context}`, created_at: trip.started_at };
+      if (trip.status !== 'completed' || !trip.ended_at) return [started];
+      return [started, { id: `trip-end:${trip.id}`, body: `${shopper} finished shopping${context}`, created_at: trip.ended_at }];
+    }));
+  }
 
   async function loadMessages() {
     const { data, error } = await supabase
@@ -102,24 +152,30 @@ export default function HouseholdChatScreen() {
       <View style={styles.header}>
         <AppHeader
           title="Household chat"
-          eyebrow="TALK IT OVER"
           onBack={() => router.back()}
           compact
         />
       </View>
 
       <FlatList
+        keyboardShouldPersistTaps="handled"
         ref={listRef}
-        data={messages}
-        keyExtractor={(item) => item.id}
+        data={timeline}
+        keyExtractor={(item) => item.row.id}
         style={styles.list}
         contentContainerStyle={
-          messages.length === 0 ? styles.emptyList : styles.listContent
+          timeline.length === 0 ? styles.emptyList : styles.listContent
         }
         showsVerticalScrollIndicator={false}
-        onContentSizeChange={() =>
-          listRef.current?.scrollToEnd({ animated: false })
-        }
+        scrollEventThrottle={32}
+        onContentSizeChange={() => {
+          if (atBottom.current) listRef.current?.scrollToEnd({ animated: false });
+        }}
+        onScroll={({ nativeEvent }) => {
+          const remaining = nativeEvent.contentSize.height - nativeEvent.layoutMeasurement.height - nativeEvent.contentOffset.y;
+          atBottom.current = remaining <= 72;
+          if (atBottom.current && hasNewEntries) setHasNewEntries(false);
+        }}
         ListEmptyComponent={
           <EmptyState
             icon="message-circle"
@@ -127,25 +183,40 @@ export default function HouseholdChatScreen() {
             body="Say hello to your household — everyone will see it instantly."
           />
         }
-        renderItem={({ item, index }) => {
-          const mine = item.sender_id === user?.id;
-          const prev = index > 0 ? messages[index - 1] : null;
-          const showSender = !prev || prev.sender_id !== item.sender_id;
+        renderItem={({ item: entry, index }) => {
+          const item = entry.row;
+          if (entry.kind === 'activity') {
+            return (
+              <View style={styles.activity}>
+                <Feather name="shopping-bag" size={14} color={colors.primary} />
+                <Text style={styles.activityText}>{item.body} · {formatTime(item.created_at)}</Text>
+              </View>
+            );
+          }
+          const message = entry.row;
+          const mine = message.sender_id === user?.id;
+          const prev = timeline[index - 1];
+          const showSender = prev?.kind !== 'message' || prev.row.sender_id !== message.sender_id;
           return (
             <MessageBubble
-              body={item.body}
+              body={message.body}
               mine={mine}
-              senderLabel={mine ? 'You' : item.profiles?.display_name ?? 'Household member'}
+              senderLabel={mine ? 'You' : message.profiles?.display_name ?? 'Household member'}
               showSender={showSender}
-              timestamp={new Date(item.created_at).toLocaleTimeString([], {
-                hour: 'numeric',
-                minute: '2-digit',
-              })}
+              timestamp={formatTime(message.created_at)}
             />
           );
         }}
       />
 
+      {hasNewEntries && (
+        <SecondaryButton label="Jump to new activity" icon="arrow-down" fullWidth={false} style={styles.jump}
+          onPress={() => {
+            atBottom.current = true;
+            setHasNewEntries(false);
+            listRef.current?.scrollToEnd({ animated: false });
+          }} />
+      )}
       <View style={styles.composer}>
         <TextField
           containerStyle={styles.composerInput}
@@ -176,7 +247,14 @@ export default function HouseholdChatScreen() {
   );
 }
 
+function formatTime(value: string) {
+  return new Date(value).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
 const styles = StyleSheet.create({
+  activity: { flexDirection: 'row', alignSelf: 'center', alignItems: 'center', gap: spacing.sm, backgroundColor: colors.primaryTint, borderRadius: radii.lg, padding: spacing.sm, marginBottom: spacing.md },
+  activityText: { ...type.caption, color: colors.primary, flexShrink: 1 },
+  jump: { alignSelf: 'center', marginBottom: spacing.xs },
   header: { paddingHorizontal: spacing.xl, paddingTop: spacing.md },
   list: { flex: 1 },
   listContent: {
@@ -197,7 +275,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     paddingTop: spacing.md,
     paddingBottom: spacing.md,
-    backgroundColor: colors.bg,
+    backgroundColor: colors.surface,
   },
   composerInput: { flex: 1, marginBottom: 0 },
   sendButton: {

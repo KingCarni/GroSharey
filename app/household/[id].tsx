@@ -207,16 +207,16 @@ export default function HouseholdScreen() {
         ))}
       </Panel>
 
-      <Panel>
+      <Panel style={{ backgroundColor: colors.lime, borderColor: colors.lime }}>
         <SectionHeader
-          eyebrow="PLAN"
-          title={activeSubscription ? `$${monthly}/month` : 'Free plan'}
+          eyebrow="GROSHAREY PLAN"
+          title={activeSubscription ? `CAD $${monthly}/month` : 'Free plan'}
           trailing={<Text style={styles.statusText}>{activeSubscription ? 'Shared' : 'Solo'}</Text>}
         />
         <Text style={[type.body, styles.billingCopy]}>
           {activeSubscription
-            ? '$5.00/month includes you plus one member and AI receipt parsing. Each additional active member adds $2.49/month.'
-            : 'Personal GroSharey is free. Upgrade for $5.00/month to share with one other person and unlock AI receipt parsing. Each additional active member is $2.49/month.'}
+            ? 'CAD $5.00/month covers you and one member, with AI receipt parsing. Each additional active member is CAD $2.49/month.'
+            : 'Personal lists and manual receipt storage are free. Share with one other person and unlock AI receipt parsing for CAD $5.00/month. Additional active members are CAD $2.49/month each.'}
         </Text>
         <View style={styles.billingStats}>
           <View style={styles.billingStat}><Text style={styles.billingNumber}>{billing?.active_members ?? members.length}</Text><Text style={styles.metaSmall}>active members</Text></View>
@@ -280,7 +280,7 @@ export default function HouseholdScreen() {
 
       <Panel>
         <SectionHeader eyebrow="LISTS" title="Create a new list" />
-        <TextField placeholder="Weekly groceries" leftIcon="edit-3" value={listName} onChangeText={setListName} onSubmitEditing={createList} returnKeyType="done" />
+        <TextField placeholder="Weekend shopping" leftIcon="edit-3" value={listName} onChangeText={setListName} onSubmitEditing={createList} returnKeyType="done" />
         <PrimaryButton label="Create list" icon="plus" loading={creatingList} disabled={!listName.trim()} onPress={createList} testID="create-list-btn" />
       </Panel>
 

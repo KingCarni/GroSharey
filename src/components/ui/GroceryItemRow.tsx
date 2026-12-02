@@ -23,11 +23,10 @@ export function GroceryItemRow({ item, onToggle, onOpen, testID }: Props) {
         accessibilityRole="checkbox"
         accessibilityState={{ checked: item.is_completed }}
         accessibilityLabel={`${item.is_completed ? 'Uncheck' : 'Check'} ${item.name}`}
-        hitSlop={8}
         style={({ pressed }) => [styles.checkboxPressable, pressed && styles.pressed]}
       >
         <View style={[styles.box, item.is_completed && styles.boxDone]}>
-          {item.is_completed && <Feather name="check" size={14} color={colors.onPrimary} />}
+          {item.is_completed && <Feather name="check" size={15} color={colors.ink} />}
         </View>
       </Pressable>
 
@@ -66,15 +65,14 @@ const styles = StyleSheet.create({
     borderRadius: radii.lg,
     borderWidth: 1,
     borderColor: colors.hairline,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
-    marginBottom: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    marginBottom: spacing.xs,
   },
   rowDone: { backgroundColor: colors.surfaceInk, borderColor: colors.hairlineWarm },
-  checkboxPressable: { paddingTop: 2, paddingRight: spacing.md, paddingBottom: spacing.sm },
+  checkboxPressable: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   box: { width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: colors.primary, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
-  boxDone: { backgroundColor: colors.primary, borderColor: colors.primary },
-  body: { flex: 1 },
+  boxDone: { backgroundColor: colors.lime, borderColor: colors.primary },
+  body: { flex: 1, minHeight: 48, justifyContent: 'center', paddingVertical: spacing.sm, paddingRight: spacing.xs },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   name: { ...type.bodyStrong, flex: 1, fontSize: 16, color: colors.ink },
   nameDone: { color: colors.muted, textDecorationLine: 'line-through' },

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Alert, Image, StyleSheet, Text, View } from 'react-native';
 import { AppScreen, PrimaryButton, TextField } from '../../src/components/ui';
 import { isSupabaseConfigured, supabase } from '../../src/lib/supabase';
-import { colors, spacing, type } from '../../src/theme';
+import { colors, radii, spacing, type } from '../../src/theme';
 
 export default function SignInScreen() {
   const [email, setEmail] = useState('');
@@ -29,7 +29,7 @@ export default function SignInScreen() {
   }
 
   return (
-    <AppScreen keyboard padded={false}>
+    <AppScreen scroll keyboard padded={false}>
       <View style={styles.container}>
         <View style={styles.brandBlock}>
           <Image
@@ -97,18 +97,16 @@ export default function SignInScreen() {
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
-    justifyContent: 'space-between',
     paddingHorizontal: spacing.xl,
-    paddingTop: spacing.xxxl,
+    paddingTop: spacing.xl,
     paddingBottom: spacing.xxl,
   },
-  brandBlock: { alignItems: 'flex-start' },
-  logo: { width: 68, height: 68, marginBottom: spacing.lg },
+  brandBlock: { alignItems: 'flex-start', backgroundColor: colors.lime, padding: spacing.xl, borderRadius: radii.xxl },
+  logo: { width: 68, height: 68, marginBottom: spacing.md },
   eyebrow: { ...type.eyebrow, color: colors.primary, marginBottom: spacing.md },
   title: { ...type.display, marginBottom: spacing.sm },
   subtitle: { ...type.body, color: colors.muted, maxWidth: 360 },
-  form: { marginTop: spacing.xl },
+  form: { marginTop: spacing.lg },
   footerRow: {
     flexDirection: 'row',
     justifyContent: 'center',

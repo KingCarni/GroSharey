@@ -49,13 +49,13 @@ export function HouseholdCard({ name, meta, active, onPress, testID }: Props) {
 
 const styles = StyleSheet.create({
   card: {
-    width: 168,
-    minHeight: 96,
+    width: 150,
+    minHeight: 80,
     borderRadius: radii.xl,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.hairline,
-    padding: spacing.lg,
+    padding: spacing.md,
     justifyContent: 'space-between',
   },
   cardActive: {
@@ -70,7 +70,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primaryTint,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing.sm,
+    marginBottom: spacing.xs,
   },
   dotActive: { backgroundColor: 'rgba(247,244,234,0.14)' },
   name: {

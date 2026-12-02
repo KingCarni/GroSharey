@@ -52,6 +52,7 @@
       "policy": "appVersion"
     },
     "updates": {
+      "checkAutomatically": "ON_ERROR_RECOVERY",
       "url": "https://u.expo.dev/b828b136-e1b1-405b-a73f-fd1b879fce99"
     }
   }

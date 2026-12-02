@@ -12,22 +12,23 @@ import {
 } from '@expo-google-fonts/manrope';
 
 // ---------- Palette ----------
-// Preserves the existing GroSharey greens (#173F35 / #102C25 / #F4F7F2)
-// and layers warm cream, hairline, and a restrained terracotta accent
-// to give the app the "warm & organic" premium feel.
+// Forest and cream anchor the palette. Lime, sunshine, and tangerine distinguish features.
 export const colors = {
+  lime: '#B9E769',
+  sunshine: '#FFD45C',
+  tangerine: '#FF9254',
   // Surfaces
-  bg: '#F4F7F2',
-  bgWarm: '#EDE7D7',        // warm cream (panels, inputs)
+  bg: '#FFF9EE',
+  bgWarm: '#FFF0D5',        // warm cream (panels, inputs)
   surface: '#FFFFFF',
   surfaceInk: '#F7F4EA',    // subtle warm surface
   surfaceElevated: '#FFFFFF',
 
   // Text
-  ink: '#102C25',           // primary text (existing deep green)
+  ink: '#172D24',
   inkMuted: '#3E4F49',
   muted: '#657069',
-  subtle: '#9AA49F',
+  subtle: '#64746A',
   onPrimary: '#F7F4EA',     // warm off-white on green
 
   // Lines
@@ -36,14 +37,14 @@ export const colors = {
   hairlineStrong: '#CFD5CB',
 
   // Brand
-  primary: '#173F35',       // existing dark green
+  primary: '#164B35',
   primaryDark: '#0E2A24',
-  primarySoft: '#D5E1DA',
-  primaryTint: '#E9F0EC',
+  primarySoft: '#CEE2B5',
+  primaryTint: '#EAF5D9',
 
   // Accent (warm terracotta, used sparingly)
   accent: '#B85E3A',
-  accentSoft: '#F1DDD0',
+  accentSoft: '#FFE2CF',
   accentInk: '#763720',
 
   // Semantic
@@ -93,7 +94,7 @@ export const fonts = {
 // Named text styles — use these instead of ad-hoc font sizes.
 export const type = {
   display: {
-    fontFamily: fonts.serifSemi,
+    fontFamily: fonts.serifBold,
     fontSize: 34,
     lineHeight: 40,
     color: colors.ink,
@@ -114,7 +115,7 @@ export const type = {
     letterSpacing: -0.2,
   } as TextStyle,
   h3: {
-    fontFamily: fonts.sansSemi,
+    fontFamily: fonts.sansBold,
     fontSize: 17,
     lineHeight: 22,
     color: colors.ink,

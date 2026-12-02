@@ -7,6 +7,7 @@ import { useCallback, useEffect } from 'react';
 import { View } from 'react-native';
 import { AuthProvider, useAuth } from '../src/lib/auth';
 import { registerForPushNotifications } from '../src/lib/notifications';
+import { UpdatePrompt } from '../src/components/UpdatePrompt';
 import { colors, fontMap } from '../src/theme';
 
 // Keep the native splash visible until fonts + auth are hydrated so we
@@ -83,6 +84,7 @@ export default function RootLayout() {
         }}
       />
       <AuthGate />
+      <UpdatePrompt />
       <NotificationObserver />
       <StatusBar style="dark" />
     </AuthProvider>

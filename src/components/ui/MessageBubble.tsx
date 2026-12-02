@@ -17,7 +17,10 @@ export function MessageBubble({ body, senderLabel, timestamp, mine, showSender =
   return (
     <View style={[styles.wrap, mine ? styles.mineWrap : styles.theirsWrap]}>
       {!mine && showSender && !!senderLabel && (
-        <Text style={styles.sender} numberOfLines={1}>{senderLabel}</Text>
+        <View style={styles.senderRow}>
+          <View style={styles.avatar}><Text style={styles.initial}>{Array.from(senderLabel.trim())[0]?.toUpperCase() || '?'}</Text></View>
+          <Text style={styles.sender} numberOfLines={1}>{senderLabel}</Text>
+        </View>
       )}
       <View style={[styles.bubble, mine ? styles.mineBubble : styles.theirsBubble]}>
         <Text style={[styles.text, mine && styles.mineText]}>{body}</Text>
@@ -33,11 +36,13 @@ const styles = StyleSheet.create({
   wrap: { marginBottom: spacing.md, maxWidth: '86%' },
   mineWrap: { alignSelf: 'flex-end', alignItems: 'flex-end' },
   theirsWrap: { alignSelf: 'flex-start', alignItems: 'flex-start' },
+  senderRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.xs },
+  avatar: { width: 24, height: 24, borderRadius: radii.pill, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
+  initial: { ...type.caption, color: colors.ink },
   sender: {
     ...type.caption,
     color: colors.muted,
-    marginBottom: 4,
-    marginLeft: spacing.sm,
+    flexShrink: 1,
   },
   bubble: {
     borderRadius: radii.xl,
@@ -49,7 +54,7 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 6,
   },
   theirsBubble: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.bgWarm,
     borderWidth: 1,
     borderColor: colors.hairline,
     borderBottomLeftRadius: 6,

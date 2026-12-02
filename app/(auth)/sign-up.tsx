@@ -9,7 +9,7 @@ import {
   TextField,
 } from '../../src/components/ui';
 import { isSupabaseConfigured, supabase } from '../../src/lib/supabase';
-import { colors, spacing, type } from '../../src/theme';
+import { colors, radii, spacing, type } from '../../src/theme';
 
 // Expo Router route groups such as `(auth)` are not part of the public URL.
 // app/(auth)/callback.tsx is therefore reached at grosharey://callback.
@@ -184,12 +184,12 @@ const styles = StyleSheet.create({
     paddingTop: spacing.xxl,
     paddingBottom: spacing.xxl,
   },
-  brandBlock: { alignItems: 'flex-start' },
-  logo: { width: 60, height: 60, marginBottom: spacing.lg },
+  brandBlock: { alignItems: 'flex-start', backgroundColor: colors.lime, padding: spacing.xl, borderRadius: radii.xxl },
+  logo: { width: 60, height: 60, marginBottom: spacing.md },
   eyebrow: { ...type.eyebrow, color: colors.primary, marginBottom: spacing.sm },
   title: { ...type.display, fontSize: 30, lineHeight: 36, marginBottom: spacing.sm },
   subtitle: { ...type.body, color: colors.muted, maxWidth: 360 },
-  form: { marginTop: spacing.xl },
+  form: { marginTop: spacing.lg },
   footerRow: {
     flexDirection: 'row',
     justifyContent: 'center',
