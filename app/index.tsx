@@ -31,8 +31,17 @@ type ListPreview = GroceryList & {
   trips: { count: number }[];
 };
 
+// Realtime reuses channels by topic until the asynchronous server leave completes.
+let dashboardSubscription = 0;
+
+function removeDashboardChannel(channel: ReturnType<typeof supabase.channel>) {
+  void supabase.removeChannel(channel).then((status) => {
+    if (status !== 'ok') console.warn('Dashboard realtime cleanup:', status);
+  }).catch((error: unknown) => console.warn('Dashboard realtime cleanup failed:', error));
+}
+
 export default function HomeScreen() {
-  const { user } = useAuth();
+  const userId = useAuth().user?.id;
   const router = useRouter();
   const { section, household } = useLocalSearchParams<{ section?: string; household?: string }>();
   const listsOnly = section === 'lists';
@@ -42,6 +51,8 @@ export default function HomeScreen() {
   const [householdsError, setHouseholdsError] = useState<string | null>(null);
   const [households, setHouseholds] = useState<Household[]>([]);
   const [listResult, setListResult] = useState<{ householdId: string; lists: ListPreview[]; error?: string } | null>(null);
+  const activeUser = useRef<string | null>(null);
+  const householdRequest = useRef(0);
   const activeListsHousehold = useRef<string | null>(null);
   const [householdName, setHouseholdName] = useState('');
   const [inviteCode, setInviteCode] = useState('');
@@ -54,11 +65,14 @@ export default function HomeScreen() {
   const [joining, setJoining] = useState(false);
 
   const loadHouseholds = useCallback(async () => {
+    if (!activeUser.current) return;
+    const request = ++householdRequest.current;
     const { data, error } = await supabase
       .from('households')
       .select('*')
       .is('deleted_at', null)
       .order('created_at');
+    if (request !== householdRequest.current) return;
     if (error) {
       setInitialLoading(false);
       setHouseholdsError(error.message);
@@ -88,44 +102,51 @@ export default function HomeScreen() {
   }, []);
 
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
+    activeUser.current = userId;
+    let active = true;
     void loadHouseholds();
     const channel = supabase
-      .channel(`households:${user.id}`)
+      .channel(`dashboard-households:${userId}:${++dashboardSubscription}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'household_memberships', filter: `user_id=eq.${user.id}` },
-        loadHouseholds,
+        { event: '*', schema: 'public', table: 'household_memberships', filter: `user_id=eq.${userId}` },
+        () => { if (active) void loadHouseholds(); },
       )
       .subscribe();
     return () => {
-      void supabase.removeChannel(channel);
+      active = false;
+      activeUser.current = null;
+      householdRequest.current += 1;
+      removeDashboardChannel(channel);
     };
-  }, [loadHouseholds, user]);
+  }, [loadHouseholds, userId]);
 
   useFocusEffect(useCallback(() => {
-    if (!selectedHousehold) return;
+    if (!selectedHousehold || !userId) return;
+    let active = true;
     activeListsHousehold.current = selectedHousehold;
     void loadLists(selectedHousehold);
     const channel = supabase
-      .channel(`lists:${selectedHousehold}`)
+      .channel(`dashboard-lists:${selectedHousehold}:${++dashboardSubscription}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'grocery_lists', filter: `household_id=eq.${selectedHousehold}` },
-        () => loadLists(selectedHousehold),
+        () => { if (active) void loadLists(selectedHousehold); },
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'shopping_sessions', filter: `household_id=eq.${selectedHousehold}` },
-        () => loadLists(selectedHousehold),
+        () => { if (active) void loadLists(selectedHousehold); },
       )
       .subscribe();
     return () => {
+      active = false;
       activeListsHousehold.current = null;
       listRequest.current += 1;
-      void supabase.removeChannel(channel);
+      removeDashboardChannel(channel);
     };
-  }, [loadLists, selectedHousehold]));
+  }, [loadLists, selectedHousehold, userId]));
 
   useEffect(() => {
     if (household && households.some(({ id }) => id === household)) setSelectedHousehold(household);
@@ -136,11 +157,13 @@ export default function HomeScreen() {
     let active = true;
     setMembers([]);
     void supabase.from('household_memberships').select('id, profiles(display_name)')
-      .eq('household_id', selectedHousehold).eq('status', 'active').then(({ data }) => {
-        if (!active || !data) return;
+      .eq('household_id', selectedHousehold).eq('status', 'active').then(({ data, error }) => {
+        if (!active) return;
+        if (error) { console.warn('Dashboard member lookup failed:', error.message); return; }
+        if (!data) return;
         const rows = data as unknown as { id: string; profiles: { display_name: string | null } | null }[];
         setMembers(rows.map(({ id, profiles }) => ({
-          id, initials: profiles?.display_name?.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?',
+          id, initials: (typeof profiles?.display_name === 'string' ? profiles.display_name : '').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?',
         })));
       });
     return () => { active = false; };
@@ -266,7 +289,7 @@ export default function HomeScreen() {
           </View>
           <View style={styles.section}>
             <SectionHeader title="Your shopping lists" trailing={!listsOnly ? (
-              <Link href={{ pathname: '/', params: { section: 'lists', household: selectedHousehold } }} replace style={styles.seeAll}>See all →</Link>
+              <Text accessibilityRole="button" onPress={() => router.setParams({ section: 'lists', household: selectedHousehold })} style={styles.seeAll}>See all →</Text>
             ) : undefined} />
             {listDraft?.householdId === selectedHousehold && (
               <View style={styles.listForm}>
@@ -293,9 +316,9 @@ export default function HomeScreen() {
             ) : (
               lists.map((item) => {
                 const { art, tint } = listVisual(item.name);
-                const total = item.items[0]?.count ?? 0;
-                const completed = item.completed[0]?.count ?? 0;
-                const shopping = (item.trips[0]?.count ?? 0) > 0;
+                const total = item.items?.[0]?.count ?? 0;
+                const completed = item.completed?.[0]?.count ?? 0;
+                const shopping = (item.trips?.[0]?.count ?? 0) > 0;
                 return (
                   <Link key={item.id} href={{ pathname: '/list/[id]', params: { id: item.id, title: item.name } }} asChild>
                     <Pressable

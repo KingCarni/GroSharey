@@ -175,7 +175,7 @@ export default function HouseholdChatScreen() {
         <IllustratedHeader title={householdName || 'Household chat'} subtitle={householdName ? 'Household chat' : undefined}
           art="mascot" onBack={() => router.back()} />
         <View style={styles.shortcuts}>
-          <ShortcutTile title="Lists" art="cart" tint={colors.primaryTint} onPress={() => router.navigate({ pathname: '/', params: { section: 'lists', household: id } })} />
+          <ShortcutTile title="Lists" art="cart" tint={colors.primaryTint} onPress={() => router.dismissTo({ pathname: '/', params: { section: 'lists', household: id } })} />
           <ShortcutTile title="Receipts" art="receipt" tint={colors.peachTint} onPress={() => router.push({ pathname: '/household/[id]/receipts', params: { id } })} />
           <ShortcutTile title="Household" art="household" tint={colors.lavenderTint} onPress={() => router.push({ pathname: '/household/[id]', params: { id } })} />
         </View>

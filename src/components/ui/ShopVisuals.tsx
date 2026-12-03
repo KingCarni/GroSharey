@@ -109,7 +109,8 @@ export function ShopDock({ id, active }: { id?: string | null; active?: Destinat
         style={[styles.tab, active === label && styles.activeTab]} onPress={() => {
           if (active === label && label !== 'Lists') return;
           if (label === 'Home' || label === 'Lists') {
-            router.navigate({ pathname: '/', params: { section: label === 'Lists' ? 'lists' : 'home', household: id ?? '' } });
+            // Home and Lists share the dashboard route. Reuse it below the current screen.
+            router.dismissTo({ pathname: '/', params: { section: label === 'Lists' ? 'lists' : 'home', household: id ?? '' } });
           } else if (id) {
             const pathname = label === 'Receipts' ? '/household/[id]/receipts'
               : label === 'Analytics' ? '/household/[id]/analytics' : '/household/[id]';
